@@ -1,8 +1,14 @@
-const fs = require("fs");
-require("../src/compiler.js"); require("../src/render3d.js");
-const P = JSON.parse(fs.readFileSync("default.json")), L = JSON.parse(fs.readFileSync("../work/gen/layout.json"));
-const T = new Uint8Array(fs.readFileSync("../work/dungeon.sms"));
-const R = DCC.compile(P, L, T);
-const views = JSON.parse(process.argv[2]);
-const out = views.map(v => Array.from(Render3D.render(R, L, R.rom, v[0], v[1], v[2], v[3], v[4])));
-fs.writeFileSync("/tmp/r3d.json", JSON.stringify(out));
+/* render a view with Render3D and write it as PGM-of-indices: node r3d.js project ENGINE li cx cy f pose out.json */
+const fs = require("fs"), path = require("path");
+const DCC = require("../src/compiler.js");
+require("../src/render3d.js");
+const { loadEngine } = require("../tools/mkrom.js");
+const [proj, E, li, cx, cy, f, pose, out] = process.argv.slice(2);
+const LAY = JSON.parse(fs.readFileSync(path.join(E, "gen/layout.json")));
+const eng = loadEngine(E);
+const r = DCC.compile(JSON.parse(fs.readFileSync(proj)), LAY, eng);
+const sym = {}; for (const ln of fs.readFileSync(path.join(E, "out/release/symbol.txt"), "utf8").split("\n")) { const p = ln.trim().split(/\s+/); if (p.length >= 3) sym[p[2]] = parseInt(p[0], 16); }
+const poses = eng.rom.subarray(sym.banks_bin, sym.banks_bin + 22 * 0x8000);
+const objs = Render3D.levelObjects(r, LAY, +li);
+const img = Render3D.render(r, LAY, poses, +cx, +cy, +f, +pose, +li, { objects: objs });
+fs.writeFileSync(out, JSON.stringify(Array.from(img)));

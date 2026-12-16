@@ -4,29 +4,20 @@
    Every screen is a draw list (scr_ops) plus a table of where its fields sit
    (scr_fld).  Code never names a screen position: it asks fld(F_HP) and
    prints there, so moving things only means editing screens.txt.           */
-#include <SMSlib.h>
+
 #include "engine.h"
 #include "core.h"
 #include "game.h"
 
-__sfr __at 0xBE VDP_DATA3;
-__sfr __at 0xBF VDP_CTRL3;
 
 unsigned char cur_screen;            /* S_* last drawn                          */
 unsigned char fx, fy, fw;            /* the field found by fld()                */
 unsigned char msg_shown;
 
 /* ---- tiles and text ---------------------------------------------------------- */
-void put_tile(unsigned char x, unsigned char y, unsigned int t)
+void put_tile(unsigned char x, unsigned char y, unsigned short t)
 {
-    unsigned int a = 0x3800 + ((unsigned int)y * 32 + x) * 2;
-    __asm__("di");                   /* the VBlank handler also talks to the VDP */
-    VDP_CTRL3 = a & 255;
-    VDP_CTRL3 = (a >> 8) | 0x40;
-    VDP_DATA3 = t & 255;
-    __asm__("nop"); __asm__("nop");
-    VDP_DATA3 = t >> 8;
-    __asm__("ei");
+    nt_put(x, y, t);              /* RAM shadow; the VInt flushes it */
 }
 
 unsigned char glyph(char c)
@@ -47,7 +38,7 @@ void print_num2(unsigned char x, unsigned char y, unsigned char v)
     put_tile(x + 1, y, T_FONT + glyph('0' + v % 10));
 }
 
-void print_num(unsigned char x, unsigned char y, unsigned int v, unsigned char digits)
+void print_num(unsigned char x, unsigned char y, unsigned short v, unsigned char digits)
 {
     x += digits;
     while (digits--) {
@@ -57,21 +48,24 @@ void print_num(unsigned char x, unsigned char y, unsigned int v, unsigned char d
 }
 
 /* paced run of one tile from x,y (one address set) */
-static void fill_run(unsigned char x, unsigned char y, unsigned char n, unsigned int t)
+static void fill_run(unsigned char x, unsigned char y, unsigned char n, unsigned short t)
 {
-    unsigned int a = 0x3800 + ((unsigned int)y * 32 + x) * 2;
-    __asm__("di");
-    VDP_CTRL3 = a & 255;
-    VDP_CTRL3 = (a >> 8) | 0x40;
-    while (n--) {
-        VDP_DATA3 = t & 255;
-        __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
-        VDP_DATA3 = t >> 8;
-    }
-    __asm__("ei");
+    nt_fill(x, y, n, t);
+}
+
+/* blank: see-through over the view (its rows), the background below it */
+static unsigned short blank_tile(unsigned char y)
+{
+    return y < VIEW_TROWS ? T_HOLE : T_BG;
 }
 
 void clear_row(unsigned char y)
+{
+    fill_run(0, y, 32, blank_tile(y));
+}
+
+/* an opaque bar across the screen (a message or menu shown over the view) */
+void panel_row(unsigned char y)
 {
     fill_run(0, y, 32, T_BG);
 }
@@ -123,13 +117,13 @@ void message(const char *s)
     unsigned char x, y, w;
     fld(F_S);
     x = fx; y = fy; w = fw;
-    clear_row(y); clear_row(y + 1);
+    panel_row(y); panel_row(y + 1);
     s = print_line(x, y, w, s);
     if (*s) print_line(x, y + 1, w, s);
     msg_shown = 1;
 }
 
-/* message k of the content (msg_tab, content bank) */
+/* message k of the content (msg_tab) */
 void message_id(unsigned char k)
 {
     message(msg_tab[k]);
@@ -163,6 +157,7 @@ static void frame(unsigned char x0, unsigned char y0, unsigned char x1, unsigned
 }
 
 extern unsigned char mm_dirty;
+extern unsigned char map_open;     /* game.c: the automap is up */
 
 /* draw screen s from its draw list.  Other screens are drawn over the explore
    screen (rows the same as explore's are left alone), so coming from any
@@ -172,12 +167,15 @@ void draw_screen(unsigned char s)
     const unsigned char *p;
     unsigned char x, y, n;
     if (s != S_EXPLORE && cur_screen != S_EXPLORE) draw_screen(S_EXPLORE);
+    if (msg_shown) clear_message();  /* (bars over the view span the whole width) */
+    clear_menu();
     cur_screen = s;
     p = scr_ops + scr_op_start[s];
     for (;;) {
         switch (*p++) {
         case 1: clear_row(*p++); break;
-        case 2: fill_run(p[0], p[1], p[2], T_BG); p += 3; break;
+        case 2: fill_run(p[0], p[1], p[2], blank_tile(p[1])); p += 3; break;
+        case 5: fill_run(p[0], p[1], p[2], T_BG); p += 3; break;     /* a panel */
         case 3: frame(p[0], p[1], p[2], p[3]); p += 4; break;
         case 4:
             x = p[0]; y = p[1]; n = p[2]; p += 3;
@@ -242,7 +240,7 @@ void draw_explore_hud(void)
 void draw_static_hud(void)
 {
     unsigned char y;
-    for (y = 0; y < 24; y++) clear_row(y);
+    for (y = 0; y < SCR_ROWS; y++) clear_row(y);
     cur_screen = S_EXPLORE;
     draw_explore_hud();
 }
@@ -255,117 +253,51 @@ unsigned char mm_dirty, mm_x, mm_y, mm_f;
 
 static unsigned char seen(unsigned char x, unsigned char y)
 {
-    unsigned char i = (y << 4) | x;
+    unsigned short i = MAP_IDX(x, y);
     return VISITED(level)[i >> 3] & (1 << (i & 7));
 }
 
-static unsigned int mm_cell(signed char x, signed char y)
+static unsigned short mm_cell(signed char x, signed char y)
 {
     unsigned char m;
-    if ((unsigned char)x > 15 || (unsigned char)y > 15) return T_BG;
-    m = map_ram[(y << 4) | x];
-    if (m < 16) return seen(x, y) ? mm_tile[1] : T_BG;
-    if (!((x > 0 && seen(x - 1, y)) || (x < 15 && seen(x + 1, y)) ||
-          (y > 0 && seen(x, y - 1)) || (y < 15 && seen(x, y + 1)))) return T_BG;
-    if (m == M_DOOR) return mm_tile[2];
-    if (m == M_LOCKED) return mm_tile[3];
-    if (m == M_STAIRS) return mm_tile[4];
-    return mm_tile[0];
+    if ((unsigned char)x > MAP_W - 1 || (unsigned char)y > MAP_W - 1) return T_BG;
+    m = map_ram[MAP_IDX(x, y)];
+    if (m < 16) return seen(x, y) ? MM_TILE(1) : T_BG;
+    if (!((x > 0 && seen(x - 1, y)) || (x < MAP_W - 1 && seen(x + 1, y)) ||
+          (y > 0 && seen(x, y - 1)) || (y < MAP_W - 1 && seen(x, y + 1)))) return T_BG;
+    if (m == M_DOOR) return MM_TILE(2);
+    if (m == M_LOCKED) return MM_TILE(3);
+    if (m == M_STAIRS) return MM_TILE(4);
+    return MM_TILE(0);
 }
 
 void minimap_update(void)
 {
-#if MM_W
     unsigned char r, c;
-    unsigned int t[MM_W];
-    if (!scr_mm[cur_screen]) return;
+    unsigned short t[MAX_MM];
+    if (!MM_W || !scr_mm[cur_screen]) return;
+    if (map_open) {                  /* the automap fills the view: no minimap over it */
+        if (mm_dirty != 2) {
+            for (r = 0; r < MM_H; r++) nt_fill(MM_X, MM_Y + r, MM_W, T_HOLE);
+            mm_dirty = 2;
+        }
+        return;
+    }
     if (!mm_dirty && px == mm_x && py == mm_y && pf == mm_f) return;
     mm_dirty = 0; mm_x = px; mm_y = py; mm_f = pf;
     for (r = 0; r < MM_H; r++) {
         signed char wy = (signed char)py - MM_H / 2 + r;
-        unsigned int a = 0x3800 + ((unsigned int)(MM_Y + r) * 32 + MM_X) * 2;
         for (c = 0; c < MM_W; c++) {
             signed char wx = (signed char)px - MM_W / 2 + c;
-            t[c] = (wx == (signed char)px && wy == (signed char)py) ? mm_tile[5 + pf] : mm_cell(wx, wy);
+            t[c] = (wx == (signed char)px && wy == (signed char)py) ? MM_TILE(5 + pf) : mm_cell(wx, wy);
         }
-        __asm__("di");
-        VDP_CTRL3 = a & 255;
-        VDP_CTRL3 = (a >> 8) | 0x40;
-        for (c = 0; c < MM_W; c++) {
-            VDP_DATA3 = t[c] & 255;
-            __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
-            VDP_DATA3 = t[c] >> 8;
-        }
-        __asm__("ei");
+        for (c = 0; c < MM_W; c++) nt_put(MM_X + c, MM_Y + r, t[c]);
     }
-#endif
 }
 
-/* upload texture set t's minimap tiles (the data bank must be in slot 2) */
+/* upload texture set t's minimap tiles */
 void minimap_tiles(unsigned char t)
 {
-    const unsigned char *src = (const unsigned char *)MMT_DATA + t * 288;
-    unsigned char i, j;
-    for (i = 0; i < 9; i++) {
-        unsigned int a = mm_tile[i] * 32;
-        __asm__("di");
-        VDP_CTRL3 = a & 255;
-        VDP_CTRL3 = (a >> 8) | 0x40;
-        for (j = 0; j < 32; j++) {
-            VDP_DATA3 = *src++;
-            __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
-        }
-        __asm__("ei");
-    }
+    md_upload_sms_tiles(theme_mmt + (unsigned short)t * 288, MM_TILE(0), 9);
     mm_dirty = 1;
-}
-
-
-/* ---- palettes and the title picture ------------------------------------------
-   Palettes live in the content bank (pal_tab: 8 x 16 colours); each level and
-   the title pick one.  CRAM writes are paced so they are safe with the display
-   on, and di-guarded against the VBlank handler's use of the VDP latch.     */
-void set_palette(unsigned char p)
-{
-    const unsigned char *c = pal_tab + (p << 4);
-    unsigned char i;
-    __asm__("di");
-    VDP_CTRL3 = 0x00;
-    VDP_CTRL3 = 0xC0;                        /* CRAM 0: background, then sprites  */
-    for (i = 0; i < 32; i++) {
-        VDP_DATA3 = c[i & 15];
-        __asm__("nop"); __asm__("nop"); __asm__("nop"); __asm__("nop");
-    }
-    __asm__("ei");
-}
-
-/* the HUD tiles (background, font, frame, arrow) from the data bank */
-void load_hud_tiles(void)
-{
-    MAP_SLOT2(DATA_BANK);
-    __asm__("di");
-    SMS_loadTiles((const void *)HUD_DATA, T_BG, HUD_TILES * 32);
-    __asm__("ei");
-    CONTENT_ON();
-}
-
-/* a full-screen title picture (TITLE_BANK): tile count, palette, name table,
-   tiles.  It uses only the view buffers' tiles (0..383), so the HUD's stay. */
-void show_title_picture(void)
-{
-    const unsigned char *b = (const unsigned char *)LOGO_RLE;
-    unsigned int n;
-    unsigned char i;
-    SMS_displayOff();
-    MAP_SLOT2(TITLE_BANK);
-    n = b[0] | (b[1] << 8);
-    __asm__("di");
-    SMS_loadTiles(b + 18 + 1536, 0, n * 32);
-    SMS_loadTileMap(0, 0, b + 18, 1536);
-    VDP_CTRL3 = 0x00;
-    VDP_CTRL3 = 0xC0;
-    for (i = 0; i < 16; i++) VDP_DATA3 = b[2 + i];
-    __asm__("ei");
-    CONTENT_ON();
-    SMS_displayOn();
 }

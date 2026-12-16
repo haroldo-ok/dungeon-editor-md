@@ -7,7 +7,7 @@
   const App = window.App;
   const FACE = ["N", "E", "S", "W"];
   const DOC = {
-    SAY: "a page of dialogue (waits for button 1)", ASK: "a YES / NO question, with actions for each answer",
+    SAY: "a page of dialogue (waits for B)", ASK: "a YES / NO question, with actions for each answer",
     IF: "check a quest flag, an item, keys or gold", SET: "set a quest flag", CLEAR: "clear a quest flag",
     MSG: "show a message (no wait)", ITEM: "give items", TAKEITEM: "take items", KEYS: "give keys", GOLD: "give gold", PAY: "take gold",
     HEAL: "restore HP and MP", SHOP: "trade with this level's shop", TELE: "teleport on this level", STAIRS: "go to another level",
@@ -109,14 +109,14 @@
       else if (op === "ITEM" || op === "TAKEITEM") ctl = [itemSel(1), "×", numIn(2, 1, 99)];
       else if (op === "KEYS") ctl = ["×", numIn(1, 1, 99)];
       else if (op === "GOLD" || op === "PAY") ctl = [numIn(1, 1, 65535, "80px"), "gold"];
-      else if (op === "TELE") ctl = ["to", numIn(1, 1, 14), ",", numIn(2, 1, 14), faceSel(3), pickBtn(1)];
-      else if (op === "OPEN") ctl = ["wall at", numIn(1, 0, 15), ",", numIn(2, 0, 15), pickBtn(1)];
+      else if (op === "TELE") ctl = ["to", numIn(1, 1, 30), ",", numIn(2, 1, 30), faceSel(3), pickBtn(1)];
+      else if (op === "OPEN") ctl = ["wall at", numIn(1, 0, 31), ",", numIn(2, 0, 31), pickBtn(1)];
       else if (op === "STAIRS") {
         const ti = P.levels.findIndex(l => l.id === a[1]);
         ctl = [h("select", { onchange: e => set(1, e.target.value) }, P.levels.map(l => h("option", { value: l.id, selected: l.id === a[1] || null }, l.id))),
-          "at", numIn(2, 1, 14), ",", numIn(3, 1, 14), faceSel(4), ti >= 0 ? pickBtn(2, ti) : null];
+          "at", numIn(2, 1, 30), ",", numIn(3, 1, 30), faceSel(4), ti >= 0 ? pickBtn(2, ti) : null];
       } else if (op === "SOUND") ctl = [h("select", { onchange: e => set(1, e.target.value) }, P.sounds.map(s => h("option", { value: s.id, selected: s.id === a[1] || null }, s.id))),
-        h("button", { class: "small", onclick: () => { const s = P.sounds.find(s => s.id === a[1]); if (s) PSGPreview.playSfx(s); } }, "▶")];
+        h("button", { class: "small", onclick: () => { const s = P.sounds.find(s => s.id === a[1]); if (s) Snd.playSfx(s); } }, "▶")];
       else if (op === "SET" || op === "CLEAR") ctl = flagInput(a[1], v => set(1, v));
       else if (op === "IF") {
         ctl = condEditor(a[1], c => set(1, c));

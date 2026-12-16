@@ -22,22 +22,22 @@ targets, message widths, bank and RAM budgets) without building, and
 tools/balance.py simulates every battle on the critical path.
 
 Art: textures and sprites are numpy arrays of palette indices, painted by the
-functions in tools/art.py, or loaded from PNGs with load_png("file.png")
-(walls and sprites 32x32, floors/ceilings 16x16, skies 64x24; magenta is
-transparent in sprites).
+functions in tools/art.py (textures: tools/art_hd.py), or loaded from PNGs
+with load_png("file.png") (walls 64x64, floors/ceilings 32x32, skies 128x48,
+sprites 64x64 (tools/art_spr.py); magenta is transparent in sprites).
 """
 from art import *
 
 # ============================================================================ texture sets
-# A theme is the look of a level.  Its textures go into three ROM banks:
-#   walls   map char -> 32x32 texture, up to 4.  The first is also what a
+# A theme is the look of a level.  Its textures go into one ROM blob:
+#   walls   map char -> 64x64 texture, up to 4.  The first is also what a
 #           secret wall ('X') looks like.
 #   door, locked, stairs   textures for 'D', 'L', 'S'
 #   extra   optional (char, texture): one more wall type
-#   flats   name -> 16x16 floor/ceiling texture, up to 5
+#   flats   name -> 32x32 floor/ceiling texture, up to 5
 #   opens   map char -> (floor flat, ceiling flat or None = open sky);
 #           at most 4 different floors and 3 different ceilings
-#   sky     64x24 sky (one 90 degree period), seen where a cell has no ceiling
+#   sky     128x48 sky (one 90 degree period), seen where a cell has no ceiling
 #   open_as the open char a door / secret wall turns into once opened
 THEMES = {
     "KEEP": dict(
@@ -105,7 +105,7 @@ MONSTERS = {
                   attack="A SLIME OOZES TOWARD YOU!", death=" DISSOLVES!"),
     "GOLEM": dict(name="ROCK GOLEM", plural="ROCK GOLEMS", group="A WALL OF",
                   sprite=(spr_golem(0), spr_golem(1)), size="huge",
-                  hp=90, atk=15, df=10, xp=90, gold=60, run=0, boss=True,
+                  hp=110, atk=16, df=11, xp=110, gold=60, run=0, boss=True,
                   spell=dict(every=3, dmg=14, rnd=6, armor="half", text="HURLS A|BOULDER FOR"),
                   attack="THE ROCK GOLEM STIRS!", death=" CRUMBLES TO GRAVEL!"),
     "SPIDER": dict(name="SPIDER", plural="SPIDERS", group="A NEST OF",
@@ -114,26 +114,26 @@ MONSTERS = {
                    attack="SPIDERS DROP FROM ABOVE!", death=" FALLS!"),
     "LICH": dict(name="LICH KING", plural="LICH KINGS", group="A COVEN OF",
                  sprite=(spr_lich(0), spr_lich(1)), size="huge",
-                 hp=180, atk=20, df=11, xp=200, gold=0, run=0, boss=True,
+                 hp=230, atk=27, df=13, xp=200, gold=0, run=0, boss=True,
                  spell=dict(every=2, dmg=18, rnd=8, armor="half", text="CASTS SOUL|FIRE FOR"),
                  attack="THE LICH KING RISES!", death=" TURNS TO DUST!"),
 }
 
 # things in the world that are not monsters
-# blocks: you can't walk through it.  shop: button 1 opens the level's shop.
+# blocks: you can't walk through it.  shop: button B opens the level's shop.
 PROPS = {
     "KEY": dict(sprite=spr_key(), size="small"),
     "CHEST": dict(sprite=spr_chest(), size="low"),
     "MERCHANT": dict(sprite=spr_merchant(), size="standing", blocks=True, shop=True,
-                     bump="THE MERCHANT SMILES.|PRESS 1 TO TRADE"),
+                     bump="THE MERCHANT SMILES.|PRESS B TO TRADE"),
     "CROWN": dict(sprite=spr_crown(), size="small"),
 }
 
 # ============================================================================ people
 # NPCs stand where a level's "objects" puts them, block the way, and talk when
-# you walk into them or press 1 facing them.  "talk" is a script: the event
+# you walk into them or press B facing them.  "talk" is a script: the event
 # actions (below) plus the dialogue ones:
-#   ("SAY", text)                  a line of dialogue; waits for button 1
+#   ("SAY", text)                  a line of dialogue; waits for B
 #   ("ASK", text, yes, no)         a YES / NO question; yes / no are action lists
 #   ("IF", cond, then, else)       cond: ("FLAG", name), ("ITEM", id, n),
 #                                  ("KEYS", n), ("GOLD", n), ("NOT", cond)
@@ -150,7 +150,7 @@ NPCS = {
             ("SAY", "TAKE THESE POTIONS. YOU|WILL NEED THEM."),
             ("ITEM", "POTION", 2), ("SOUND", "PICKUP"), ("SET", "MET_GUARD")],
          [("IF", ("KEYS", 1),
-           [("SAY", "THAT KEY OPENS THE DOOR|BY THE STAIRS. GO!")],
+           [("SAY", "THAT KEY OPENS THE DOOR|TO THE OLD GARDENS. GO!")],
            [("SAY", "THE EAST WALL OF THE HALL|SOUNDS HOLLOW, THEY SAY.")])])]),
     "MARA": dict(name="SISTER MARA", sprite=spr_pilgrim(), size="standing", talk=[
         ("IF", ("FLAG", "LOCKET_RETURNED"),
@@ -226,13 +226,13 @@ LOOT = dict(item="POTION", one_in=3)
 # ============================================================================ the hero
 PLAYER = dict(hp=24, mp=6, atk=6, df=2, keys=0,
               per_level=dict(hp=6, mp=3, atk=2, df=1),
-              next_xp=[15, 40, 80, 140, 220, 320, 450, 600, 800, 1000, 1250],   # to reach level 2, 3, ...
+              next_xp=[25, 75, 160, 290, 460, 680, 950, 1280, 1680, 2150, 2700],   # to reach level 2, 3, ...
               heal=dict(mp=3, base=12, per_level=3),            # spells
               fire=dict(mp=2, base=7, per_level=2))
 
 # ============================================================================ events
 # An event sits on a cell.  On an open cell it runs when you step there; on a
-# wall cell (stairs, a lever) when you walk into it or press 1 facing it.
+# wall cell (stairs, a lever) when you walk into it or press B facing it.
 # once=True events run a single time.  Actions:
 #   ("MSG", text)               show a message ('|' = line break)
 #   ("ITEM", id, n)             give n of a consumable
@@ -242,7 +242,7 @@ PLAYER = dict(hp=24, mp=6, atk=6, df=2, keys=0,
 #   ("STAIRS", level, x, y, f)  go to another level (by its id)
 #   ("TAKE",)                   remove the object standing on this cell
 #   ("OPEN", x, y)              open a wall cell on this level (remembered)
-#   ("SOUND", name)             play one of SOUNDS
+#   ("SOUND", "PICKUP"|"DOOR"|"MAGIC")
 #   ("WIN",)                    the quest is complete: the ending follows
 # facing: 0 north, 1 east, 2 south, 3 west
 def msg(x, y, text, once=True):
@@ -263,94 +263,187 @@ def spring(x, y, text):
 
 
 # ============================================================================ levels
-# map: 16x16.  Wall chars come from the theme, plus 'D' door, 'L' locked door
-# (needs a key), 'S' stairs, 'X' secret wall (press 1 to open).
+# map: 32x32.  Wall chars come from the theme, plus 'D' door, 'L' locked door
+# (needs a key), 'S' stairs, 'X' secret wall (press B to open).
 # objects: (kind, x, y, n) - n = group size for monsters (1-3).
 # decor: (kind, x, y) - scenery from DECOR.
 # shop: what a merchant on this level sells.
 LEVELS = [
     dict(id="KEEP", name="THE KEEP", theme="KEEP", music="KEEP",
-         map=["################",
-              "#.....#=====W..#",
-              "#.###.#=WW==W..#",
-              "#.#.#.#=W===W..#",
-              "#.#...--=W=WW..#",
-              "#.####.#=W=..X##",
-              "#......M,,,,MWW#",
-              "###DMM,,,,,,,MW#",
-              "#...H,,HH,,,,H.#",
-              "#.#.M,,,,::,,M.#",
-              "#.#.MM,,,::,MM.#",
-              "#.#..........#.#",
-              "#.###.###.####.#",
-              "#...#...#....#.#",
-              "#.#...#...##..L#",
-              "##############S#"],
-         events=[msg(1, 3, "STAIRS LIE BEHIND A LOCKED|DOOR IN THE SOUTH EAST"),
-                 msg(12, 5, "THE EAST WALL SOUNDS|HOLLOW. TRY BUTTON 1"),
+         map=["################################",
+              "#.....#=====W..##=====#.......##",
+              "#.###.#=WW==W..##=====#.......##",
+              "#.#.#.#=W===W..##=====#.......##",
+              "#.#...--=W=WW..##=====#.......##",
+              "#.####.#=W=..X#####D######D#####",
+              "#......M,,,,MWW##--------------#",
+              "###DMM,,,,,,,MW##--------------#",
+              "#...H,,HH,,,,H.##--------------#",
+              "#.#.M,,,,::,,M.D---------------#",
+              "#.#.MM,,,::,MM.##--------------#",
+              "#.#..........#.#####.#####D#####",
+              "#.###.###.####.##......##.....##",
+              "#...#...#....#.##......##.....##",
+              "#.#...#...##..L##......##.....##",
+              "##############.#################",
+              "##############:#################",
+              "#,,,,,,,,,,,,,:,,,,,,,,,,,,,,,,#",
+              "#,,,,,,,,,,,,,:,,,,,,,,,,,,,,,,#",
+              "#,,,,,,,,,,,,,:,,,,,,,,,,,,,,,,#",
+              "HHHHH,HHHHHHHHMMHHHHHHHHHH,HHHH#",
+              "H,H,,,,,,,,,,,MM,,,,,,,,,,,,,,,#",
+              "H,HHH,HHHHH,H,MM,,,,,,,,,,,,,,,#",
+              "H,,,H,,,,,H,,,MM,,,,,,,,,,,,,,,#",
+              "HHH,H,HHHHHHH,MM,,,,,,,,,,,,,,,#",
+              "H,H,H,,,,,H,,,MM,,,,,,,,,,,,,,,#",
+              "H,H,HHH,H,H,H,MM,,,,,,,###L#####",
+              "H,H,,,,,H,,,H,MM,,,,,,,#......##",
+              "H,HHHHHHHHHHH,MM,,,,,,,#......##",
+              "H,,,,,,,,,,,,,MM,,,,,,,#......##",
+              "HHHHHHHHHHHHHHMM,,,,,,,###S#####",
+              "################################"],
+         events=[msg(1, 3, "THE WAY DOWN LIES PAST A|LOCKED DOOR IN THE SOUTH"),
+                 msg(12, 5, "THE EAST WALL SOUNDS|HOLLOW. TRY BUTTON B"),
                  dict(at=(14, 1), once=True, do=[("KEYS", 1), ("TAKE",), ("MSG", "YOU FOUND AN IRON KEY!"),
                                                  ("SOUND", "PICKUP")]),
                  spring(8, 9, "A COOL SPRING. YOU FEEL|REFRESHED"),
                  chest(3, 3, "A CHEST! 2 POTIONS|AND 15 GOLD", gold=15, POTION=2),
                  chest(14, 12, "A CHEST! A POTION|AND 40 GOLD", gold=40, POTION=1),
-                 stairs(14, 15, "CRYPT", 14, 14, 0, "YOU DESCEND INTO THE|CRYPT...")],
+                 # the east wing: armoury, chapel, great hall, barracks, treasury
+                 msg(17, 9, "THE GREAT HALL LIES IN|RUIN AND SHADOW"),
+                 chest(18, 2, "THE ARMOURY CHEST! A|POTION AND 30 GOLD", gold=30, POTION=1),
+                 spring(26, 2, "HOLY WATER. YOUR WOUNDS|CLOSE"),
+                 chest(17, 14, "A FOOTLOCKER! A POTION|AND 20 GOLD", gold=20, POTION=1),
+                 chest(29, 13, "THE OLD TREASURY! 2 ETHERS|AND 60 GOLD", gold=60, ETHER=2),
+                 # the gardens: hedge maze and graveyard
+                 msg(14, 16, "THE OLD GARDENS. THE CRYPT|LIES BENEATH THE GRAVES"),
+                 msg(5, 21, "A HEDGE MAZE, OVERGROWN|AND SILENT"),
+                 chest(9, 23, "A POUCH! AN ETHER|AND 25 GOLD", gold=25, ETHER=1),
+                 dict(at=(1, 25), once=True, do=[("KEYS", 1), ("TAKE",), ("MSG", "A RUSTED KEY LIES IN|THE HEDGES!"),
+                                                 ("SOUND", "PICKUP")]),
+                 msg(26, 25, "A MAUSOLEUM. ITS DOOR IS|LOCKED WITH IRON"),
+                 stairs(26, 30, "CRYPT", 14, 14, 0, "YOU DESCEND INTO THE|CRYPT...")],
          objects=[("KEY", 14, 1, 1), ("CHEST", 3, 3, 1), ("CHEST", 14, 12, 1),
                   ("SKEL", 6, 13, 1), ("SKEL", 11, 11, 2), ("BAT", 1, 10, 2), ("BAT", 10, 7, 3),
-                  ("SKEL", 13, 2, 1), ("MERCHANT", 12, 9, 1), ("GUARD", 10, 8, 1)],
+                  ("SKEL", 13, 2, 1), ("MERCHANT", 12, 9, 1), ("GUARD", 10, 8, 1),
+                  ("CHEST", 18, 2, 1), ("CHEST", 17, 14, 1), ("CHEST", 29, 13, 1), ("SKEL", 24, 8, 2),
+                  ("SKEL", 20, 13, 1), ("BAT", 27, 3, 2),
+                  ("CHEST", 9, 23, 1), ("KEY", 1, 25, 1), ("BAT", 8, 18, 2), ("BAT", 24, 18, 3),
+                  ("SKEL", 11, 27, 2), ("BAT", 3, 29, 2), ("SKEL", 20, 25, 3), ("SKEL", 27, 28, 2)],
          decor=[("TREE", 5, 9), ("TREE", 12, 7), ("TREE", 6, 10), ("TREE", 11, 10),
-                ("BARREL", 11, 1), ("BARREL", 11, 3)],
+                ("BARREL", 11, 1), ("BARREL", 11, 3),
+                ("BARREL", 21, 1), ("BARREL", 21, 4), ("CANDLES", 24, 1), ("CANDLES", 28, 1),
+                ("STATUE", 29, 4), ("COLUMN", 20, 7), ("COLUMN", 24, 7), ("COLUMN", 28, 7),
+                ("COLUMN", 20, 9), ("COLUMN", 24, 9), ("COLUMN", 28, 9), ("BARREL", 29, 12),
+                ("TREE", 3, 17), ("TREE", 10, 19), ("TREE", 19, 17), ("TREE", 29, 19),
+                ("GRAVE", 18, 22), ("GRAVE", 20, 22), ("GRAVE", 22, 22), ("GRAVE", 28, 22),
+                ("GRAVE", 18, 24), ("GRAVE", 22, 24), ("GRAVE", 28, 24), ("GRAVE", 18, 27),
+                ("GRAVE", 20, 29), ("CANDLES", 24, 27), ("CANDLES", 29, 27)],
          shop=dict(weapons=3, armors=3, goods=["POTION", "ETHER"], inn=8)),
     dict(id="CRYPT", name="THE CRYPT", theme="CRYPT", music="CRYPT",
-         map=["####W######W####",
-              "#......#.......#",
-              "#.####.#.###S#.#",
-              "#.#....#.#...#.#",
-              "#.#.####.#.#.#.#",
-              "#.#......D.#...#",
-              "#.########.#####",
-              "#....M::::.....#",
-              "####.M::::.###.#",
-              "#....M::::.#...#",
-              "#.##.MMMMMM#.#.#",
-              "#.#........#.#.#",
-              "#.#.######.#.#.#",
-              "#.#......#...#.#",
-              "#...####.#####.#",
-              "####W#########S#"],
+         map=["####W######W##########W####W####",
+              "#......#.......##.....#.....#..#",
+              "#.####.#.#####.##.....#.....#..#",
+              "#.#....#.#...#.##.....#.....#..W",
+              "#.#.####.#.#.#.##.....#.....#..#",
+              "#.#......D.#...####.#####.###X##",
+              "#.########.######..............#",
+              "#....M::::.....##.M.M.M.M.M.M..#",
+              "####.M::::.###.##..............#",
+              "#....M::::.#...D...............#",
+              "#.##.MMMMMM#.#.##.M.M.M.M.M.M..#",
+              "#.#........#.#.##..............#",
+              "#.#.######.#.#.########.########",
+              "#.#......#...#.##::::::.::::::##",
+              "#...####.#####.##::::::.::::::##",
+              "#L##W#########S#################",
+              "#.########M##M###M####M##M######",
+              "#...#.........#.....#.........M#",
+              "#.#.#.#######.#.#.M.#.#####.#.##",
+              "#.#...#.....#.#.#.#.#.....#.#.##",
+              "#.#####.####W.#.#.W.#MM####.#.##",
+              "#..........:::::::::......#...##",
+              "#.####M####:::::::::#####.M.#.##",
+              "#.#.......#:::::::::#.#...M.#.##",
+              "#.#.#.M##.#:::::::::#.#.#####.##",
+              "#.#.#.#...#:::::::::#...M.....##",
+              "#.M#M.#.#M#.W.#W##W##.M##.#MM###",
+              "#.....#.#...M...#...#...#.....##",
+              "###M###.#.#.#.#.#.#.M##.###M#.M#",
+              "#.........#...#...#...........M#",
+              "#########M##################MS##",
+              "####W###########################"],
          events=[msg(14, 13, "THE AIR IS COLD AND STILL"),
                  dict(at=(1, 13), once=False, do=[("TELE", 8, 1, 1), ("MSG", "A SHIMMERING LIGHT CARRIES|YOU AWAY!"),
                                                   ("SOUND", "DOOR")]),
-                 stairs(12, 2, "MINES", 1, 1, 2, "A NARROW STAIR WINDS DOWN|INTO THE OLD MINES..."),
-                 msg(12, 3, "A WARM DRAUGHT RISES FROM|THE STAIRS TO THE NORTH"),
+                 msg(12, 3, "THE OLD STAIR NORTH HAS|FALLEN IN. SEEK ANOTHER"),
                  spring(7, 8, "MOONLIGHT HEALS YOUR|WOUNDS"),
                  chest(1, 7, "A CHEST! 3 POTIONS|AND 60 GOLD", gold=60, POTION=3),
                  chest(12, 9, "A CHEST! A POTION|AND 90 GOLD", gold=90, POTION=1),
-                 stairs(14, 15, "KEEP", 14, 14, 0, "YOU CLIMB BACK TO THE KEEP")],
+                 stairs(14, 15, "KEEP", 26, 29, 0, "YOU CLIMB BACK TO THE KEEP"),
+                 # the nave, its chapels and the cloister
+                 msg(16, 9, "THE NAVE OF THE DEAD.|TOMBS LINE THE HALL"),
+                 chest(17, 1, "A CHEST! 2 POTIONS|AND 40 GOLD", gold=40, POTION=2),
+                 msg(25, 3, "A PLAQUE: HERE LIE THE|KINGS OF OLD"),
+                 msg(29, 6, "ONE WALL HERE SOUNDS|HOLLOW"),
+                 chest(29, 2, "A HIDDEN CACHE! AN ELIXIR|AND 80 GOLD", gold=80, ELIXIR=1),
+                 dict(at=(29, 14), once=True, do=[("KEYS", 1), ("TAKE",), ("MSG", "A SILVER KEY GLINTS ON|THE FLAGSTONES!"),
+                                                  ("SOUND", "PICKUP")]),
+                 # the deep vaults
+                 msg(1, 17, "THE DEEP VAULTS. A MAZE|OF THE FORGOTTEN DEAD"),
+                 spring(15, 23, "MOONLIGHT FILLS THE|CLOISTER. YOU FEEL WELL"),
+                 chest(25, 19, "A CHEST! 2 ETHERS|AND 100 GOLD", gold=100, ETHER=2),
+                 chest(1, 29, "A CHEST! 2 POTIONS|AND 30 GOLD", gold=30, POTION=2),
+                 msg(28, 29, "A WARM DRAUGHT RISES|FROM THE STAIR AHEAD"),
+                 stairs(29, 30, "MINES", 1, 1, 2, "A NARROW STAIR WINDS DOWN|INTO THE OLD MINES...")],
          objects=[("CHEST", 1, 7, 1), ("CHEST", 12, 9, 1), ("MERCHANT", 13, 9, 1),
                   ("GHOST", 13, 7, 1), ("GHOST", 3, 11, 2), ("SKEL", 6, 1, 2), ("BAT", 14, 4, 3),
-                  ("SKEL", 8, 13, 2), ("GHOST", 10, 3, 1), ("MARA", 7, 9, 1)],
+                  ("SKEL", 8, 13, 2), ("GHOST", 10, 3, 1), ("MARA", 7, 9, 1),
+                  ("CHEST", 17, 1, 1), ("CHEST", 29, 2, 1), ("KEY", 29, 14, 1), ("SKEL", 22, 8, 2),
+                  ("BAT", 19, 3, 2), ("GHOST", 26, 13, 2),
+                  ("CHEST", 25, 19, 1), ("CHEST", 1, 29, 1), ("SKEL", 13, 17, 3), ("GHOST", 5, 23, 1),
+                  ("GHOST", 23, 27, 2), ("SKEL", 27, 23, 2), ("BAT", 17, 29, 3)],
          decor=[("COLUMN", 6, 7), ("COLUMN", 9, 7), ("COLUMN", 6, 9), ("COLUMN", 9, 9), ("GRAVE", 6, 8),
-                ("STATUE", 3, 9), ("CANDLES", 3, 3), ("CANDLES", 14, 9)],
+                ("STATUE", 3, 9), ("CANDLES", 3, 3), ("CANDLES", 14, 9),
+                ("CANDLES", 20, 1), ("STATUE", 21, 4), ("CANDLES", 23, 1), ("CANDLES", 27, 1),
+                ("CANDLES", 24, 13), ("GRAVE", 13, 22), ("GRAVE", 17, 22), ("GRAVE", 13, 24),
+                ("GRAVE", 17, 24), ("CANDLES", 28, 30 - 1 - 2)],
          shop=dict(weapons=3, armors=3, goods=["POTION", "ETHER"], inn=12)),
     dict(id="MINES", name="THE MINES", theme="MINES", music="MINES",
-         map=["#S##############",
-              "#...#=======...#",
-              "#.#.#.#####T#..#",
-              "#.#...#...#.#O.#",
-              "#.###.#.#.#.#..#",
-              "#...#...#...C..#",
-              "###.#####T###.##",
-              "#...O,,,,,,#...#",
-              "#.#.#,,,,,,..#.#",
-              "#.#..,,,,,,#.#.#",
-              "#.####,,,,,#.#.#",
-              "#......:::::.T.#",
-              "#V#.###C##C###.#",
-              "#...#.......#..#",
-              "##T###.....T#..#",
-              "######S#########"],
+         map=["#S##############################",
+              "#...#=======...##...C####C...#.#",
+              "#.#.#.#####T#..##.....##.....=.#",
+              "#.#...#...#.#O.###.C.....##..=.#",
+              "#.###.#.#.#.#..##..##.......#=.#",
+              "#...#...#...C..##.....C####.#=.#",
+              "###.#####T###.####.####T..#.#=.#",
+              "#...O,,,,,,#...##..#.......C#=.#",
+              "#.#.#,,,,,,..#.....#.##C#####=.#",
+              "#.#..,,,,,,#.#.###.#..#.......C#",
+              "#.####,,,,,#.#.##..##.#.####.###",
+              "#......:::::.T.##.#...#..O#..###",
+              "#V#.###C##C###.##.#.###.###.####",
+              "#...#.......#..##...C...#.....V#",
+              "##T###.....T#..###########C#####",
+              "######.#########################",
+              "######.#########################",
+              "#.....=.......#,,,,,#..........#",
+              "#.###.=.#####.#,,,,,#.########.#",
+              "#.#...=.#...#.#,,,,,#.#......#.#",
+              "#.#.###.#.#.#...,,,...#.####.#.#",
+              "#.#.....#.#.#####,#####.#..#.#.#",
+              "#.#######.#.......=.......#..#.#",
+              "#.........#######.=.#####.##.#.#",
+              "#.#C####.##.......=.....#....#.#",
+              "#......#.#..#####.=####.####.#.#",
+              "#.O###.#.#.##...#.=#..#....#.#.#",
+              "#.#..#.#...#..#.#.=#.##.##.#...#",
+              "#.#.##.#####.##.#.=#.#########.#",
+              "#.#..........#..#.=..#.......#.#",
+              "#.###########..##.==#........#.#",
+              "#################T###T####S#####"],
          events=[msg(1, 1, "THE AIR SMELLS OF DUST|AND OLD LAMP OIL"),
-                 stairs(1, 0, "CRYPT", 12, 3, 2, "YOU CLIMB BACK TO THE CRYPT"),
+                 stairs(1, 0, "CRYPT", 29, 29, 0, "YOU CLIMB BACK TO THE CRYPT"),
                  msg(8, 9, "DUSK LIGHT FALLS DOWN AN|OLD AIR SHAFT"),
                  msg(3, 11, "A RUSTY LEVER IS SET IN|THE WALL TO THE WEST"),
                  dict(at=(1, 12), once=True, do=[("OPEN", 4, 13), ("MSG", "THE LEVER GROANS. ROCK|GRINDS ASIDE NEARBY!"),
@@ -359,43 +452,93 @@ LEVELS = [
                  chest(14, 3, "A CHEST! 2 ETHERS|AND 70 GOLD", gold=70, ETHER=2),
                  chest(2, 13, "A CHEST! AN ELIXIR|AND 50 GOLD", gold=50, ELIXIR=1),
                  spring(14, 14, "AN UNDERGROUND SPRING.|YOU FEEL RESTORED"),
-                 stairs(6, 15, "CATACOMBS", 13, 13, 3, "STEPS CUT IN THE ROCK|LEAD DOWN TO THE DEAD...")],
+                 # the crystal caverns
+                 msg(17, 8, "CRYSTALS GLITTER IN THE|DARK CAVERNS"),
+                 chest(21, 13, "A CHEST! AN ELIXIR|AND 90 GOLD", gold=90, ELIXIR=1),
+                 chest(30, 1, "AN OLD STASH! 2 POTIONS|AND 40 GOLD", gold=40, POTION=2),
+                 dict(at=(30, 13), once=True, do=[("OPEN", 20, 30), ("MSG", "THE LEVER CLANKS. FAR|BELOW, ROCK CRASHES DOWN!"),
+                                                  ("SOUND", "DOOR")]),
+                 # the deep workings
+                 msg(6, 17, "THE SHAFT DROPS INTO THE|DEEP WORKINGS"),
+                 msg(17, 18, "A SHAFT OF DUSK LIGHT.|THE SURFACE IS FAR ABOVE"),
+                 msg(19, 30, "A ROCK FALL BLOCKS THE|WAY. A LEVER, PERHAPS?"),
+                 chest(13, 30, "A CHEST! 2 ETHERS|AND 120 GOLD", gold=120, ETHER=2),
+                 spring(30, 30, "A WARM SPRING BUBBLES|UP. YOU FEEL RESTORED"),
+                 stairs(26, 31, "CATACOMBS", 13, 13, 3, "STEPS CUT IN THE ROCK|LEAD DOWN TO THE DEAD...")],
          objects=[("MERCHANT", 13, 13, 1), ("GOLEM", 5, 13, 1), ("CHEST", 14, 3, 1), ("CHEST", 2, 13, 1),
                   ("SLIME", 7, 3, 2), ("SLIME", 9, 8, 3), ("SLIME", 1, 9, 1), ("BAT", 14, 8, 2),
-                  ("SPIDER", 10, 1, 1), ("BROM", 1, 13, 1)],
+                  ("SPIDER", 10, 1, 1), ("BROM", 1, 13, 1),
+                  ("CHEST", 21, 13, 1), ("CHEST", 30, 1, 1), ("SPIDER", 24, 4, 2), ("SLIME", 19, 11, 2),
+                  ("SPIDER", 27, 9, 1), ("BAT", 22, 7, 3),
+                  ("CHEST", 13, 30, 1), ("BAT", 16, 18, 3), ("SLIME", 9, 22, 3), ("SPIDER", 23, 25, 2),
+                  ("SLIME", 3, 28, 2), ("SPIDER", 25, 29, 3), ("SLIME", 30, 21, 2)],
          decor=[("CART", 11, 13), ("BARREL", 10, 14), ("BARREL", 13, 14), ("CRYSTALS", 6, 10),
-                ("CRYSTALS", 10, 7)],
+                ("CRYSTALS", 10, 7), ("CRYSTALS", 18, 2), ("CRYSTALS", 26, 2), ("CRYSTALS", 24, 11),
+                ("CART", 21, 26), ("BARREL", 4, 27), ("CRYSTALS", 27, 22), ("BARREL", 28, 30)],
          shop=dict(weapons=4, armors=4, goods=["POTION", "ETHER", "ELIXIR"], inn=16)),
     dict(id="CATACOMBS", name="CATACOMBS", theme="CATACOMBS", music="CATACOMBS",
-         map=["################",
-              "#...K.....K....#",
-              "#...D.KKK.T.KK.#",
-              "#...K.K...K..K.#",
-              "#KKKK.K.KKPKK..#",
-              "#.....T.....K..#",
-              "#.KKK.KKKKK.K.K#",
-              "#.K.K.....K.T..#",
-              "#.K.KKPKK.K.KK.#",
-              "#...K...K.K....#",
-              "#KK.T.K.K.KKPK.#",
-              "#...K.K...K....#",
-              "#.KKK.KPK.T.KK.#",
-              "#.....K....K...#",
-              "#.KKKKTKKKKK.S.#",
-              "################"],
+         map=["################################",
+              "#...K.....K....##KKK.....KKKKK.#",
+              "#...L.KKK.T.KK.##.PK.KKK.K...K.#",
+              "#...K.K...K..K.##..K.K.K.K.T.K.#",
+              "#KKKK.K.KKPKK..##K.K.K.K...K.K.#",
+              "#.....T.....K..##..T...KKKKK.K.#",
+              "#.KKK.KKKKK.K.K##.KKKK.......K.#",
+              "#.K.K.....K.T..##....KKKK.KKKK.#",
+              "#.K.KKPKK.K.KK.##K.K....K......#",
+              "#...K...K.K.......KKKKK.KKKKKK.#",
+              "#KK.T.K.K.KKPK.##..............#",
+              "#...K.K...K....##.KKTKKK.K.KKKK#",
+              "#.KKK.KPK.T.KK.##.K....K.K.....#",
+              "#.....K....K...##.K.KK.K.KKKKK.#",
+              "#.KKKKTKKKKK.S.##...KP...T.....#",
+              "##############.#################",
+              "##############.#################",
+              "#.......K...K.....K...........K#",
+              "##KKK#K.K.#.K.KKK.KKK#KKK.K.K.K#",
+              "#.....K...K...K.K.K.......K.K.##",
+              "#.KKK.#KKKKKKKK.#.K.KK#####.K.K#",
+              "#.K.....K.........#...K...K...##",
+              "#.K.KKKKK.KK#KKK###K#.K.#.K#K.K#",
+              "#.......K.K...........K.#...K.K#",
+              "#.KK###.K.K.KKKKKKK.KKK.K.#.K.K#",
+              "#.K...#...#...K...K.K...K...K.K#",
+              "#.K.K.KKKK##K.K.K.K.K.#.KKKKK.##",
+              "#...#.......#.K.K...K.#.K...#.K#",
+              "#K#KKK#KKKK.KKK.KKKKK.K.K.#.#.##",
+              "#.....................K...K...##",
+              "#KKKKKKKKK#KKKK##KKKKKKKKKKKK#K#",
+              "################################"],
          events=[msg(13, 13, "BONES LINE THE WALLS.|SOMETHING WATCHES YOU"),
-                 stairs(13, 14, "MINES", 6, 14, 0, "YOU CLIMB BACK TO THE MINES"),
+                 stairs(13, 14, "MINES", 26, 30, 0, "YOU CLIMB BACK TO THE MINES"),
                  spring(9, 9, "A BLESSED FONT. YOUR|STRENGTH RETURNS"),
                  chest(3, 9, "A CHEST! 2 POTIONS|AND 120 GOLD", gold=120, POTION=2),
                  chest(14, 3, "A CHEST! 3 POTIONS|AND 80 GOLD", gold=80, POTION=3),
                  msg(5, 2, "AN ICY VOICE: TURN BACK,|MORTAL. THE CROWN IS MINE"),
+                 msg(5, 1, "THE TOMB DOOR IS SEALED.|ITS LOCK IS CARVED BONE"),
                  dict(at=(1, 2), once=True, do=[("TAKE",), ("MSG", "THE LOST CROWN IS YOURS!"),
-                                                ("SOUND", "PICKUP"), ("WIN",)])],
+                                                ("SOUND", "PICKUP"), ("WIN",)]),
+                 # the ossuary
+                 msg(16, 9, "THE OSSUARY. SKULLS WATCH|FROM EVERY WALL"),
+                 chest(24, 2, "A CHEST! AN ELIXIR|AND 150 GOLD", gold=150, ELIXIR=1),
+                 chest(30, 1, "A CHEST! 2 ETHERS|AND 60 GOLD", gold=60, ETHER=2),
+                 # the deep tombs
+                 msg(14, 17, "THE DEEPEST TOMBS. THE|LICH HID HIS KEY BELOW"),
+                 spring(7, 21, "A BLESSED FONT. YOUR|STRENGTH RETURNS"),
+                 chest(19, 17, "A CHEST! 3 POTIONS|AND 90 GOLD", gold=90, POTION=3),
+                 chest(13, 27, "A CHEST! AN ELIXIR|AND 100 GOLD", gold=100, ELIXIR=1),
+                 dict(at=(29, 19), once=True, do=[("KEYS", 1), ("TAKE",), ("MSG", "A KEY OF CARVED BONE!"),
+                                                  ("SOUND", "PICKUP")])],
          objects=[("CROWN", 1, 2, 1), ("LICH", 2, 2, 1), ("CHEST", 3, 9, 1), ("CHEST", 14, 3, 1),
                   ("SPIDER", 13, 9, 2), ("SPIDER", 5, 11, 3), ("SPIDER", 9, 1, 2),
-                  ("GHOST", 1, 13, 2), ("SKEL", 9, 5, 3), ("SKEL", 3, 7, 2), ("BAT", 14, 5, 3),
-                  ("CEDRIC", 12, 14, 1)],
-         decor=[("BRAZIER", 3, 1), ("BRAZIER", 3, 3), ("BONES", 7, 3), ("BONES", 12, 9), ("BONES", 3, 11)]),
+                  ("GHOST", 1, 13, 2), ("SKEL", 9, 5, 3), ("SKEL", 3, 7, 2), ("BAT", 14, 5, 3), ("CEDRIC", 12, 14, 1),
+                  ("CHEST", 24, 2, 1), ("CHEST", 30, 1, 1), ("GHOST", 22, 10, 2), ("SKEL", 28, 5, 3),
+                  ("SPIDER", 19, 13, 2),
+                  ("KEY", 29, 19, 1), ("CHEST", 19, 17, 1), ("CHEST", 13, 27, 1), ("SKEL", 9, 19, 3),
+                  ("GHOST", 21, 23, 3), ("SPIDER", 27, 27, 3), ("SKEL", 5, 25, 2), ("GHOST", 25, 19, 2)],
+         decor=[("BRAZIER", 3, 1), ("BRAZIER", 3, 3), ("BONES", 7, 3), ("BONES", 12, 9), ("BONES", 3, 11),
+                ("BONES", 20, 12), ("BONES", 21, 22), ("BONES", 25, 25), ("BRAZIER", 1, 17),
+                ("BONES", 30, 14)]),
 ]
 START = ("KEEP", 1, 1, 2)            # level id, x, y, facing
 
@@ -406,23 +549,6 @@ TEXT = dict(
     ending=["THE LOST CROWN IS YOURS!", "THE LICH KING IS NO MORE.|THE KEEP IS SAFE AT LAST",
             "THANK YOU FOR PLAYING!"],
 )
-
-# ============================================================================ sound effects
-# kind tone (PSG channel 0, value = 10-bit period, higher = lower pitch) or
-# noise (value = noise mode 0-7: 0-2 periodic, 4-6 white, 3/7 follow channel 2).
-# atten = starting volume (0 loudest, 15 silent), len = frames, decay = frames
-# per volume step down, sweep = period change per frame (tone only).
-# The first eight are played by the engine; events and items can use any.
-SOUNDS = {
-    "PICKUP": dict(kind="tone", value=0x060, atten=2, len=16, decay=2),
-    "DOOR": dict(kind="tone", value=0x3A0, atten=3, len=20, decay=2),
-    "MAGIC": dict(kind="tone", value=0x0A0, atten=1, len=24, decay=2),
-    "BUMP": dict(kind="noise", value=5, atten=0, len=12, decay=1),
-    "STEP": dict(kind="noise", value=6, atten=5, len=4, decay=1),
-    "HURT": dict(kind="noise", value=4, atten=0, len=16, decay=1),
-    "HIT": dict(kind="tone", value=0x1C0, atten=2, len=10, decay=2),
-    "WIN": dict(kind="tone", value=0x050, atten=1, len=30, decay=2),
-}
 
 # ============================================================================ music
 # (name, frames per tick, loops, melody, bass).  Notes "C#4:4" = pitch:ticks,
@@ -475,3 +601,4 @@ SONGS = [
      "C5:6 G4:2 C5:4 E5:4 | F5:6 E5:2 D5:4 F5:4 | E5:4 D5:4 C5:4 B4:4 | C5:12 r:4",
      "C3:8 G3:8 | G3:8 D3:8 | F3:8 C3:8 | G3:8 B2:8 | C3:8 G3:8 | F3:8 A3:8 | G3:8 D3:8 | C3:16"),
 ]
+

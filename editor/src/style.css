@@ -52,7 +52,8 @@ footer .meter i b { position: absolute; inset: 0 auto 0 0; background: var(--inf
 #errors div:hover { background: var(--line); }
 #errors div::before { content: "●"; color: var(--bad); margin-right: 8px; }
 
-.split { display: grid; grid-template-columns: 200px 1fr; gap: 16px; align-items: start; }
+.split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
+.split > * { min-width: 0; }
 .list { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 .list .it { display: flex; align-items: center; gap: 8px; padding: 5px 7px; border-radius: 6px; cursor: pointer; min-height: 30px; }
 .list .it:hover { background: var(--panel2); }
@@ -102,9 +103,11 @@ canvas.map { image-rendering: pixelated; border-radius: 6px; cursor: crosshair; 
 .pslot .big { height: 42px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line2); }
 .pslot .big:hover { outline: 2px solid var(--accent); }
 .pslot select { font-size: 11px; padding: 1px 2px; }
-.smspick { display: grid; grid-template-columns: repeat(8, 30px); gap: 3px; }
-.smspick .sw { width: 30px; height: 30px; border-radius: 4px; cursor: pointer; border: 2px solid transparent; }
-.smspick .sw.on { border-color: #fff; }
+.mdpick { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; }
+.mdpick .blk { display: grid; grid-template-columns: repeat(8, 11px); gap: 1px; }
+.mdpick .sw { width: 11px; height: 11px; border-radius: 2px; cursor: pointer; outline: 1px solid transparent; }
+.mdpick .sw.on { outline: 2px solid #fff; z-index: 1; }
+.mdpick .sw:hover { outline: 1px solid #fff; }
 .glyphs { display: flex; flex-wrap: wrap; gap: 4px; }
 .gl { padding: 2px; border-radius: 4px; border: 2px solid transparent; cursor: pointer; line-height: 0; background: var(--panel2); }
 .gl.on { border-color: var(--accent); }

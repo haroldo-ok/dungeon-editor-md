@@ -4,7 +4,7 @@
    renderer (direct mode, no depth test), so hit flashes and attack poses are
    just re-renders.  The HUD area becomes the battle panel; a hardware sprite
    arrow marks the target.  Lives in bank 0 (the game logic is in bank 1).  */
-#include <SMSlib.h>
+
 #include "engine.h"
 #include "core.h"
 #include "game.h"
@@ -18,8 +18,8 @@ static const signed char LINE_X[3][3] = { { 32, 0, 0 }, { 20, 44, 0 }, { 12, 32,
 static const unsigned char LINE_Q[3] = { 92, 72, 58 };
 
 unsigned char e_kind, e_n, e_hp[3], e_frame[3];
-unsigned char bt_round, bt_result;   /* 1 won, 2 ran, 3 lost (tests)          */
-unsigned char bt_say_frames = 70;    /* message pause; tests may poke it lower */
+TESTHOOK unsigned char bt_round, bt_result;   /* 1 won, 2 ran, 3 lost (tests)          */
+TESTHOOK volatile unsigned char bt_say_frames = 70;    /* message pause; tests may poke it lower */
 
 static const MonDef *md;
 
@@ -28,7 +28,7 @@ static char sbuf[48];
 static unsigned char sp;
 
 static void sb_str(const char *s) { while (*s && sp < 47) sbuf[sp++] = *s++; sbuf[sp] = 0; }
-static void sb_num(unsigned int v)
+static void sb_num(unsigned short v)
 {
     char t[6];
     unsigned char n = 0;
@@ -39,20 +39,16 @@ static void sb_num(unsigned int v)
 static void sb_start(const char *s) { sp = 0; sbuf[0] = 0; sb_str(s); }
 
 /* new presses since the last call (latched by the VBlank handler) */
-unsigned int poll_presses(void)
+unsigned short poll_presses(void)
 {
-    unsigned int p;
-    __asm__("di");
+    unsigned short p;
+    ints_off();
     p = pad_edges;
     pad_edges = 0;
-    __asm__("ei");
+    ints_on();
     return p;
 }
 
-static void wait_frames(unsigned char n)
-{
-    while (n--) { SMS_waitForVBlank(); sfx_update(); }
-}
 
 /* show a message and pause (any button skips) */
 void say(const char *s)
@@ -61,9 +57,9 @@ void say(const char *s)
     message(s);
     poll_presses();
     while (n--) {
-        SMS_waitForVBlank();
+        wait_vblank();
         sfx_update();
-        if (poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)) break;
+        if (poll_presses() & (KEY_OK | PORT_A_KEY_2)) break;
     }
 }
 
@@ -74,7 +70,7 @@ static void render_lineup(void)
     vis_n = 0;
     for (i = 0; i < e_n; i++) {
         if (!e_hp[i]) continue;
-        vis_x[vis_n] = (unsigned char)LINE_X[e_n - 1][i];
+        vis_x[vis_n] = (unsigned char)(LINE_X[e_n - 1][i] * 2);   /* 128-column view */
         vis_y[vis_n] = LINE_Q[e_n - 1];
         vis_type[vis_n] = md->cls;
         vis_frame[vis_n] = md->frame + e_frame[i];
@@ -100,21 +96,18 @@ static void draw_group(void)
 
 static void hide_arrow(void)
 {
-    SMS_VDPturnOffFeature(VDPFEATURE_ZOOMSPRITES);
-    SMS_initSprites();
-    SMS_finalizeSprites();
-    SMS_waitForVBlank();
-    SMS_copySpritestoSAT();
+    md_arrow_off();
+    wait_vblank();
 }
 
 static void show_arrow(unsigned char t)
 {
-    SMS_VDPturnOnFeature(VDPFEATURE_ZOOMSPRITES);   /* 16x16 pointer */
-    SMS_initSprites();
-    SMS_addSprite(VIEW_TX * 8 + LINE_X[e_n - 1][t] * 2 - 8, VIEW_TY * 8 + 4, T_ARROW - 256);
-    SMS_finalizeSprites();
-    SMS_waitForVBlank();
-    SMS_copySpritestoSAT();
+    /* 16x16 pointer just above the monster: its top row from the scale tables */
+    const unsigned char *tb = scale_tab + (unsigned short)kind_cls[e_kind] * 0x400;
+    short y = (short)(signed char)tb[LINE_Q[e_n - 1]] * 2 - 18;
+    if (y < 0) y = 0;
+    md_arrow(VIEW_TX * 8 + LINE_X[e_n - 1][t] * 4 - 8, VIEW_TY * 8 + y);
+    wait_vblank();
 }
 
 /* one-row menu on the layout's menu row 'u'; returns the index or 0xFF for "back" */
@@ -122,8 +115,9 @@ unsigned char ui_menu(const char **items, unsigned char n)
 {
     unsigned char sel = 0, i, x, mx, my;
     clear_menu();
-    if (fld(F_W)) print(fx, fy, "L/R CHOOSE  1 OK  2 BACK");
+    if (fld(F_W)) { panel_row(fy); print(fx, fy, "L/R CHOOSE  B OK  C BACK"); }
     fld(F_U);
+    panel_row(fy);
     mx = fx; my = fy;
     for (;;) {
         for (i = 0, x = mx; i < n; i++) {
@@ -133,16 +127,16 @@ unsigned char ui_menu(const char **items, unsigned char n)
             x += 2 + (unsigned char)(s - items[i]);
         }
         for (;;) {
-            unsigned int p;
-            SMS_waitForVBlank();
+            unsigned short p;
+            wait_vblank();
             sfx_update();
             p = poll_presses();
             if (p & PORT_A_KEY_RIGHT) { sel = sel + 1 < n ? sel + 1 : 0; break; }
             if (p & PORT_A_KEY_LEFT) { sel = sel ? sel - 1 : n - 1; break; }
-            if (p & PORT_A_KEY_1) { SFX_STEP(); return sel; }
+            if (p & KEY_OK) { SFX_MENU(); return sel; }
             if (p & PORT_A_KEY_2) return 0xFF;
         }
-        SFX_STEP();
+        SFX_MENU();
     }
 }
 
@@ -153,23 +147,24 @@ static unsigned char pick_target(void)
     for (i = 0; i < e_n; i++) if (e_hp[i]) { alive++; t = i; }
     if (alive == 1) return t;
     for (t = 0; !e_hp[t]; t++) ;
+    if (fld(F_W)) panel_row(fy);
     fld(F_U);
-    clear_row(fy);
+    panel_row(fy);
     print(fx + 2, fy, "WHICH ONE?");
     for (;;) {
-        unsigned int p;
+        unsigned short p;
         show_arrow(t);
         for (;;) {
-            SMS_waitForVBlank();
+            wait_vblank();
             sfx_update();
             p = poll_presses();
             if (p) break;
         }
-        if (p & PORT_A_KEY_1) { hide_arrow(); return t; }
+        if (p & KEY_OK) { hide_arrow(); return t; }
         if (p & PORT_A_KEY_2) { hide_arrow(); return 0xFF; }
         if (p & PORT_A_KEY_RIGHT) do { t = t + 1 < e_n ? t + 1 : 0; } while (!e_hp[t]);
         if (p & PORT_A_KEY_LEFT) do { t = t ? t - 1 : e_n - 1; } while (!e_hp[t]);
-        SFX_STEP();
+        SFX_MENU();
     }
 }
 
@@ -199,6 +194,7 @@ static void hurt_enemy(unsigned char t, unsigned char dmg, const char *verb)
 }
 
 static const char * const MAIN_MENU[4] = { "FIGHT", "MAGIC", "ITEM", "RUN" };
+static const char *MAGIC_MENU[3] = { 0, 0, "BACK" };   /* labels from the content */
 
 /* returns 1 if the player escaped */
 static void clear_prompt(void) { clear_menu(); }
@@ -221,11 +217,8 @@ static unsigned char player_turn(void)
             hurt_enemy(t, d, "YOU HIT THE ");
             return 0;
         case 1:                                          /* MAGIC */
-            {
-                const char *mm[3];           /* labels live in the content bank */
-                mm[0] = HEAL_LABEL; mm[1] = FIRE_LABEL; mm[2] = "BACK";
-                t = ui_menu(mm, 3);
-            }
+            MAGIC_MENU[0] = heal_label; MAGIC_MENU[1] = fire_label;
+            t = ui_menu((const char **)MAGIC_MENU, 3);
             clear_prompt();
             if (t == 0) {
                 if (mp < HEAL_MP) { say("NOT ENOUGH MP!"); continue; }
@@ -303,7 +296,7 @@ static void enemies_turn(void)
 
 static void victory(void)
 {
-    unsigned int gx = md->xp * e_n, gg = md->gold * e_n;
+    unsigned short gx = md->xp * e_n, gg = md->gold * e_n;
     sb_start("VICTORY! "); sb_num(gx); sb_str(" XP|AND "); sb_num(gg); sb_str(" GOLD");
     say(sbuf);
     xp += gx;
@@ -317,7 +310,7 @@ static void victory(void)
         if (hp > maxhp) hp = maxhp;
         if (mp > maxmp) mp = maxmp;
         draw_status();
-        SFX_MAGIC();
+        SFX_WIN();
         sb_start("LEVEL UP! YOU ARE NOW|LEVEL "); sb_num(plv);
         say(sbuf);
     }
@@ -390,7 +383,7 @@ void battle(unsigned char obj)
             dead = 1;
             music_play(MUS_GAMEOVER);
             SFX_HURT();
-            message("YOU HAVE FALLEN...|PRESS 1 TO TRY AGAIN");
+            message("YOU HAVE FALLEN...|PRESS B TO TRY AGAIN");
             break;
         }
     }

@@ -1,0 +1,7 @@
+editor/out/
+engine/out/
+engine/gen/
+engine/res/banks.bin
+engine/inc/gen.h
+engine/tests/gpgx_drive
+__pycache__/

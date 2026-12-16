@@ -1,14 +1,19 @@
-; SMS Dungeon - screen layouts.  tools/gen.py compiles this file; edit and
+; Genesis Dungeon (SMS Dungeon port) - screen layouts.  tools/gen.py compiles this file; edit and
 ; rebuild (make) to move anything on screen.  No C changes needed.
 ;
-; Each [screen] is a 32x24 grid of 8x8 tiles, one text line per row (short
-; lines are padded with spaces).  In the grid:
+; Each [screen] is a 32x28 grid of 8x8 tiles (the Genesis H32 screen), one
+; text line per row (short lines are padded with spaces).  The 3D view fills
+; the top 32x24 tiles (256x192 pixels) of every screen; anything else in
+; those rows - the minimap, the message box and menus, text, frames - is
+; drawn over the picture.  Blanks there are see-through, except inside a
+; frame, which makes an opaque panel.  In the grid:
 ;
 ;   UPPERCASE, digits and  ! ' + , - . / : > ?   literal text, drawn as is
 ;   # or @      a frame: each group of '#' (or of '@') must be the outline
 ;               of a rectangle; corners and edges are picked automatically.
 ;               Use '@' for a frame that touches a '#' frame.
-;   v           the 3D view: a 16x12 block, at the same place in every screen
+;   v           the 3D view: the top 32x24 tiles of every screen ([explore]
+;               marks where; other screens may leave its rows blank)
 ;   m           the minimap: any block; each tile is one map cell, centred on
 ;               you (odd sizes centre best).  Screens without it hide it.
 ;   lowercase   live fields, drawn by the game.  A field is a run of its
@@ -24,7 +29,7 @@
 ;     g      gold                               4            explore ending
 ;     s      message box: 2 rows               >= 22         any (shared, see below)
 ;     u      menu row                           >= 26        battle (shared)
-;     w      menu hint "L/R CHOOSE  1 OK  2 BACK" >= 24      battle (shared)
+;     w      menu hint "L/R CHOOSE  B OK  C BACK" >= 24      battle (shared)
 ;     e      enemy group name                   >= 17        battle
 ;     x / q  experience / next level            4            status
 ;     a / d  attack / defence                   2            status
@@ -33,7 +38,8 @@
 ;
 ; s, u and w are shared: a screen without them uses the explore screen's,
 ; then the battle screen's (menus pop up over the explore screen, etc.).
-; Rows with a message box, menu row or hint hold nothing else.
+; Rows with a message box, menu row or hint hold nothing else (but view).
+; Over the view they are see-through until something is shown there.
 ;
 ; The other screens are drawn over the explore screen: rows identical to the
 ; explore screen's are left alone, text rows that differ are cleared and
@@ -41,127 +47,151 @@
 ; drawn (the title hides the minimap this way).
 
 [explore]
-       SMS DUNGEON nnnnnnnnnnnn
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvssssssssssssssssssssssssssssvv
+vvssssssssssssssssssssssssssssvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+ nnnnnnnnn   HP hhhhh   MP ppppp
+LV ll Kk iiiiiiiiiiiiiiiii Ggggg
 
-@@@@@@@##################
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@@@@@@@#vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       ##################
-   HP hhhhh   MP ppppp   LV ll
-   Kk iiiiiiiiiiiiiiiii Ggggg
-
-   sssssssssssssssssssssssssss
-   sssssssssssssssssssssssssss
-
-  1 USE  1+L/R STRAFE  2 MENU
-  UP/DOWN WALK   L/R TURN
+ B USE  C MENU  A+L/R STRAFE
 
 [battle]
-       SMS DUNGEON nnnnnnnnnnnn
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvmmmmmv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuv
+vvvwwwwwwwwwwwwwwwwwwwwwwwwwwvvv
+ HP hhhhh   MP ppppp   LV ll
+ eeeeeeeeeeeeeeeeeeeeeeee
 
-@@@@@@@##################
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@@@@@@@#vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       ##################
-   HP hhhhh   MP ppppp   LV ll
-   eeeeeeeeeeeeeeeeeeeeeeee
 
-   sssssssssssssssssssssssssss
-   sssssssssssssssssssssssssss
-
-  uuuuuuuuuuuuuuuuuuuuuuuuuuuuu
-   wwwwwwwwwwwwwwwwwwwwwwww
 
 [status]
-       SMS DUNGEON nnnnnnnnnnnn
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vv@@@@@@@@@@@@@@@@@@@@@@@@@@@@vv
+vv@                          @vv
+vv@ XP xxxx      NEXT qqqq   @vv
+vv@ ATTACK aa   DEFENSE dd   @vv
+vv@ WEAPON rrrrrrrrrrrr      @vv
+vv@ ARMOR  oooooooooooo      @vv
+vv@                          @vv
+vv@                          @vv
+vv@                          @vv
+vv@ PRESS A BUTTON           @vv
+vv@@@@@@@@@@@@@@@@@@@@@@@@@@@@vv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+ nnnnnnnnn   HP hhhhh   MP ppppp
+LV ll Kk iiiiiiiiiiiiiiiii Ggggg
 
-@@@@@@@##################
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@@@@@@@#vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       ##################
-   LV ll  XP xxxx  NEXT qqqq
-   HP hhhhh   MP ppppp
-   ATTACK aa   DEFENSE dd
-   WEAPON rrrrrrrrrrrr
-   ARMOR  oooooooooooo
-   iiiiiiiiiiiiiiiii
-
-   PRESS A BUTTON
+ B USE  C MENU  A+L/R STRAFE
 
 [ending]
-       SMS DUNGEON nnnnnnnnnnnn
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+ LEVEL ll  FOES SLAIN fff
+ GOLD  gggg  STEPS ttttt
 
-@@@@@@@##################
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@mmmmm@#vvvvvvvvvvvvvvvv#
-@@@@@@@#vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       ##################
-   LEVEL ll  FOES SLAIN fff
-   GOLD  gggg  STEPS ttttt
 
-   sssssssssssssssssssssssssss
-   sssssssssssssssssssssssssss
 
 [title]
-
-
-       ##################
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       #vvvvvvvvvvvvvvvv#
-       ##################
-
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
          THE LOST CROWN
 
-        PRESS 1 TO BEGIN
-
-
-   A SEGA MASTER SYSTEM QUEST
+      PRESS START TO BEGIN
+    A SEGA MEGA DRIVE QUEST

@@ -1,49 +1,73 @@
-# SMS Dungeon Editor
+# Genesis Dungeon Editor
 
-A browser-only editor for making first-person dungeon crawlers for the Sega Master System, on top of the SMS Dungeon engine. Everything runs in the page: there's no server and no compiler. It loads, edits, validates, previews, play-tests and exports `.sms` ROMs.
+A browser-only editor for first-person dungeon crawlers on the **Sega Genesis /
+Mega Drive**, on top of the Genesis Dungeon engine (`../engine`). Everything
+runs in the page: no server, no compiler. It loads, edits, checks, previews and
+exports Genesis ROMs.
 
-Open `index.html` in any modern browser (Chrome, Edge, Firefox or Safari). Your work is saved automatically in the browser. **Save project** downloads it as a `.json` file, and **Open…** loads one back.
+Open `index.html` in a modern browser (Chrome, Edge, Firefox or Safari). Your
+work is saved in the browser as you go; **Save project** downloads it as a
+`.json` file and **Open…** loads one back. **Export ROM (.bin)** builds the
+cartridge image: play it in any Genesis emulator (Genesis Plus GX, BlastEm,
+Kega Fusion, …) or on a flash cart.
+
+It is the Genesis counterpart of the
+[SMS Dungeon Editor](https://github.com/haroldo-ok/dungeon-editor-sms), whose
+interface it shares, with everything the Genesis version of the game has:
+64×64 textures and sprites, 32×32 levels, 512-colour palettes, FM music.
 
 ## What you can edit
 
 | Tab | |
 |---|---|
-| **Game** | the title screen: a text logo, an image logo (64×48, see-through pixels) over the turning view, or a full-screen picture. **Import picture** converts any image: it picks the best 16 SMS colours (or uses one of your palettes), can dither, and merges similar 8×8 tiles to fit the 384-tile limit. Also intro and ending texts, start position, the hero's stats and level-up gains, the XP curve, HEAL and FIRE spells |
-| **Levels** | add, duplicate, reorder and delete levels (up to 12). Paint the 16×16 map: each cell is a wall, door, locked door, stairs, secret wall, extra wall, or open space with its own **floor** and **ceiling** (or open sky). Place monster groups, people, props and scenery. Write events with the same script editor as NPC dialogue: messages, items, keys, gold, healing, teleports, stairs, taking objects, opening walls, sounds and winning, plus dialogue, questions, conditions and quest flags. Set each level's name, texture set, music and merchant. A live first-person preview shows the exact view the console draws, and **Play from here** starts the game at the selected cell. |
-| **Texture sets** | add, duplicate and delete sets (up to 12). Each set has up to 4 walls, a door, a locked door, stairs, an optional extra wall, up to 5 floor/ceiling textures and a sky, plus the open cell types (floor + ceiling pairs). |
-| **Monsters** | sprite (idle and attack; the hit flash is generated), size, HP, attack, defence, XP, gold, flee chance, fire weakness, boss, special attack, and all battle texts |
-| **People** | NPCs: name, sprite, size, and a talk script built from nested blocks. SAY shows a page of dialogue, ASK asks YES/NO with actions for each answer, and IF branches on a quest flag, an item count, keys or gold (or NOT of these). SET/CLEAR change quest flags; PAY, TAKEITEM, SHOP and TAKE (the NPC leaves) handle the rest. **Try the conversation** plays the script as the game would, in the game's font, with editable flags, items, keys and gold so you can reach every branch. The quest-flag table shows which scripts set and test each flag (click to jump there), renames a flag everywhere, and marks flags that are tested but never set. |
-| **Props / Scenery** | sprites, size, solid or not, merchant, bump message |
-| **Items** | weapons and armour (up to 8 each), consumables (up to 3), battle loot |
-| **Sounds** | the 8 engine sound effects plus up to 8 of your own: tone or noise, pitch, volume, length, fade, pitch sweep, with ▶ preview |
-| **Music** | up to 32 two-voice songs on a clickable piano roll or as note text, with live PSG playback; choose the title, battle, boss, victory, defeat and ending songs |
-| **Palettes** | up to 8 palettes of 16 colours picked from the Master System's 64. Each level picks one in its properties, and so does the title. Each palette has its own shading map (what each slot turns into on east/west walls), editable per slot or picked automatically from that palette. A texture set used with two palettes costs 2 extra ROM banks. |
-| **Font & HUD** | redraw any of the 46 characters (7×7), choose the text and shadow colours, and import or export the whole font as a PNG sheet. Edit the background tile and the 8 frame pieces that draw every box; "mirror" builds all pieces from one. |
-| **Screens** | the literal text on the explore, battle, status, ending and title screens, previewed with the game's real tiles |
+| **Game** | the title screen: a text logo (from the font) or a 64×48 image over the view turning around a cell you pick, or a full-screen 128×96 picture (import any image: it can make a 16-colour palette for it); intro and ending texts; the start position; the hero's stats and level-up gains, the XP curve, HEAL and FIRE |
+| **Levels** | up to 12 levels of 32×32 cells: walls, doors, locked doors, stairs, secret walls, an extra wall, and open cells with their own floor and ceiling (or open sky). Place monster groups, people, props and scenery; write events with the script editor (messages, items, keys, gold, healing, teleports, stairs, levers, sounds, winning, dialogue, questions, conditions, quest flags). Name, texture set, palette, music and merchant per level. The live first-person view is the engine's own renderer: walk around in it with the arrow keys (steps and turns animate with the engine's camera poses). **Test ROM from here** downloads a ROM that starts on the selected cell. |
+| **Texture sets** | up to 4 walls, door, locked door, stairs, an optional extra wall (64×64), up to 5 floor/ceiling textures (32×32), a sky (128×48), and the open cell types |
+| **Monsters / People / Props / Scenery** | 64×64 sprites (monsters: idle and attack, the hit flash is made for you), size, stats, flee chance, fire weakness, boss, special attacks, battle texts; people with branching talk scripts and a **Try the conversation** simulator with editable flags, items, keys and gold; merchants; solid scenery with bump messages |
+| **Items** | weapons and armour (up to 8 each), up to 3 consumables, battle loot |
+| **Sounds** | the 9 engine effects plus up to 15 of your own: 13,300 Hz samples played by the XGM2 driver over the music, with PCM channel and priority. **Import audio** (any file the browser can decode), **Export WAV**, or design one with the layered synthesiser (waves, pitch glides, envelopes, filters, tremolo; presets) |
+| **Music** | up to 32 songs: melody and bass on a piano roll or as note text, a PSG drum pattern, the lead and bass FM instruments, an echo channel; edit the YM2612 instruments (algorithm, feedback, 4 operators). Or **Import VGM** (.vgm / .vgz from DefleMask, Furnace, a rip…): its YM2612 and PSG writes are played as recorded, with its loop point, and its PCM (DAC) samples are extracted (from 0x8n/0xE0 runs, direct DAC writes or DAC streams), resampled to 13.3 or 6.65 kHz and played on XGM2 PCM channel 0, mixed with the effects on channels 1 and 2. The editor compiles all songs to XGM2 itself |
+| **Palettes** | up to 8 palettes of 16 of the Genesis's 512 colours; each level picks one for its 3D view, the title and the HUD pick theirs; each palette has its own east/west wall shading |
+| **Font & HUD** | the 46 characters (7×7), text and shadow colours, PNG sheet import/export, the background and 8 frame tiles |
+| **Screens** | every screen (explore, battle, status, ending, title) as a 32×28 grid of text: literal text, frames, the minimap and the live fields, checked against your content |
 
-The pixel editor (pencil, line, rectangle, fill, picker, mirror, rotate, wrap-scroll, copy/paste) works with the 16-colour SMS palette. **Import PNG** matches any image to the palette (magenta or alpha = transparent in sprites), and **Export PNG** saves the current image.
+The pixel editor has pencil, line, rectangle, fill, picker, mirror, rotate,
+wrap-scroll, copy/paste, PNG import (matched to the palette; magenta or alpha =
+transparent in sprites) and export.
 
-Every change is checked as you go. The bar at the bottom shows the problems (unreachable cells, stairs into walls, texts that don't fit the message box, engine limits…); click one to jump to it. **Export ROM** builds the `.sms` file. **▶ Play** runs it in the built-in Master System emulator (arrows; Z or Space = button 1; X = button 2; Enter = pause; gamepads and touch work too). Battery saves are kept in the browser.
+Every change is checked as you go: the bar at the bottom lists the problems
+(unreachable cells, stairs into walls, texts that don't fit the message box,
+fields too narrow for your names, engine limits…); click one to jump to it.
 
 ## How it works
 
-- `src/compiler.js` is a port of the engine's content compiler (`tools/gen.py`). It turns the project JSON into content banks 24 and up: content tables, text, maps, music, sprites and textures. The engine banks 0–23 (code and camera tables) are embedded once, gzipped. For the same project, the output is byte-identical to the Python generator; `test/compare.js` checks this.
-- `src/render3d.js` is the first-person preview. It walks the compiled bank data like the Z80 renderer does, so it's pixel-identical to the reference renderer that the engine's tests compare against the emulator.
-- `wasm/smscore.c` is a small Master System (Z80, VDP, PSG, mapper, cartridge RAM) compiled to WebAssembly with clang. The Z80 core is superzazu's (MIT).
-- `src/psg.js` previews music and sound effects by stepping the engine's own music driver and sound-effect envelopes frame by frame.
+- `src/compiler.js` turns the project into the engine's content blob and the
+  ROM: a JavaScript port of the original game's content compiler
+  (`tools/gen.py`: checks, maps, scripts, texture blobs, sprites, scale tables,
+  HUD tiles, screens), of its song renderer (`tools/mkvgm.py`) and of the XGM2
+  encoding and packing that SGDK's rescomp / xgm2tool do. The engine ROM
+  (code and the camera-pose tables) is embedded once, gzipped. The sample
+  project compiled in the browser is byte-identical to the command-line build
+  (`tools/mkrom.js`), and that ROM passes the original game's headless
+  playthrough, audio and save tests.
+- `src/render3d.js` is the first-person preview: a port of the engine's
+  renderer (`render.c`) walking the same pose tables and compiled content. It
+  is pixel-identical to the emulator's frames.
+- `src/snd.js` previews songs (the same register writes the ROM's songs make,
+  through a small YM2612 + SN76489 model: close, not exact), plays and makes
+  sound effects.
 
 ## Building
 
 ```sh
-# the engine (needs SDCC + devkitSMS): produces dungeon.sms, dungeon.noi, gen/layout.json
-make -C ../engine
-# the WebAssembly emulator
-clang --target=wasm32 -O2 -nostdlib -ffreestanding -Iwasm/include -fvisibility=hidden \
-  -Wl,--no-entry -Wl,--export-dynamic -Wl,--initial-memory=8388608 -Wl,--max-memory=8388608 \
-  -Wl,--strip-all -o wasm/smscore.wasm wasm/smscore.c wasm/z80.c
-# the sample project and the single-file editor
-(cd ../engine && python3 tools/project.py export ../editor/default.json)
-python3 build.py ../engine index.html
+make -C ../engine                                    # the engine ROM (SGDK)
+python3 ../engine/tools/project.py default.json      # the sample project (optional)
+python3 build.py ../engine out/index.html            # the single-file editor
+node tools/mkrom.js default.json ../engine game.bin  # a ROM from the command line
 ```
 
-Tests: `node test/compare.js default.json ../engine/gen/layout.json ../engine/dungeon.sms ../engine/dungeon.sms` (byte-identical ROM), `node test/negative.js` (broken content is rejected), and the Playwright scripts in `test/` (`ui.py`, `interact.py`, `scenario.py`, `npc_ui.py`, `looks_ui.py`) drive the editor in a headless browser.
+Tests: `test/ui.py` (every tab renders without errors), `test/interact.py`
+(browser ROM = node ROM, edits reach the ROM, errors are reported, an empty
+game, a new texture set, a synthesised sound and a new song compile, walking in
+the preview), `test/scenario.js` (a modified project for the emulator), and
+`../engine/tests/run_tests.sh`.

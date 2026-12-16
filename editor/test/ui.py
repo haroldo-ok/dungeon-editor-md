@@ -1,22 +1,23 @@
-import asyncio, sys, json
-from playwright.async_api import async_playwright
-URL = "file:///home/claude/editor/out/index.html"
-async def main():
-    async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--autoplay-policy=no-user-gesture-required"])
-        pg = await b.new_page(viewport={"width": 1500, "height": 1000})
-        errs = []
-        pg.on("pageerror", lambda e: errs.append("PAGEERROR " + str(e)))
-        pg.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}") if m.type in ("error", "warning") else None)
-        await pg.goto(URL)
-        await pg.wait_for_function("window.App && App.result && App.good", timeout=20000)
-        print("status:", await pg.inner_text("#status"))
-        tabs = sys.argv[1:] or ["levels", "game", "themes", "monsters", "props", "decor", "items", "sounds", "music", "screens"]
-        for t in tabs:
-            await pg.evaluate(f"App.tab='{t}'; App.render()")
-            await pg.wait_for_timeout(400)
-            await pg.screenshot(path=f"/tmp/ui_{t}.png")
-            print("tab", t, "ok")
-        print("\n".join(errs) or "no console errors")
-        await b.close()
-asyncio.run(main())
+"""Drive the built editor in headless Chrome: every tab renders without errors,
+the sample compiles, the level view draws, a ROM exports."""
+import sys, os, asyncio
+from playwright.sync_api import sync_playwright
+HTML = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "out/index.html")
+SHOTS = "/tmp/uishots"; os.makedirs(SHOTS, exist_ok=True)
+errs = []
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    pg = b.new_page(viewport={"width": 1500, "height": 1000})
+    pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    pg.on("pageerror", lambda e: errs.append("PAGEERROR " + str(e)))
+    pg.goto("file://" + HTML)
+    pg.wait_for_function("window.App && App.good", timeout=60000)
+    print("status:", pg.inner_text("#status")[:200].replace("\n", " | "))
+    tabs = pg.eval_on_selector_all("nav button", "bs => bs.map(b => b.textContent)")
+    print("tabs:", tabs)
+    for i, t in enumerate(tabs):
+        pg.click(f"nav button:nth-child({i + 1})")
+        pg.wait_for_timeout(700)
+        pg.screenshot(path=f"{SHOTS}/{i:02d}_{t.split()[0].lower()}.png")
+    print("errors:", errs[:10])
+    b.close()

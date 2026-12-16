@@ -1,9 +1,10 @@
-/* Level editor: 16x16 map painter (walls, doors, floors, ceilings / open sky
+/* Level editor: 32x32 map painter (walls, doors, floors, ceilings / open sky
    per cell), objects, scenery, events, shop, and a live first-person preview. */
 (function () {
   "use strict";
   const App = window.App, LAY = App.LAY;
-  const CELL = 30;
+  const N = 32, M = N - 1;              /* map size, last row/column */
+  let CELL = 20;
   const OPEN_POOL = ".,:;=-_~'`^\"+*%&$!?<>/()[]{}0123456789abcdefghijklmnopqrstuvwxyz";
   const WALL_POOL = "#MWHKTPOCABEFGIJNQRUVYZ";
   const FACE = ["N", "E", "S", "W"];
@@ -76,26 +77,26 @@
     const P = App.P, T = theme(L), ctx = cv.getContext("2d");
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const ch = L.map[y][x], I = cellInfo(T, ch), X = x * CELL, Y = y * CELL;
       if (I.kind === "open") {
         const t = ui.view === "ceiling" ? I.ceil : I.floor;
         if (t) ctx.drawImage(texCanvas(t), X, Y, CELL, CELL);
         else { const g = ctx.createLinearGradient(X, Y, X, Y + CELL); g.addColorStop(0, "#5fa8e8"); g.addColorStop(1, "#bfe3ff"); ctx.fillStyle = g; ctx.fillRect(X, Y, CELL, CELL); }
-        if (ui.view === "floor" && !I.ceil) { ctx.fillStyle = "#7cc4ffcc"; ctx.beginPath(); ctx.moveTo(X + CELL - 10, Y); ctx.lineTo(X + CELL, Y); ctx.lineTo(X + CELL, Y + 10); ctx.fill(); }
+        if (ui.view === "floor" && !I.ceil) { ctx.fillStyle = "#7cc4ffcc"; ctx.beginPath(); ctx.moveTo(X + CELL - 7, Y); ctx.lineTo(X + CELL, Y); ctx.lineTo(X + CELL, Y + 7); ctx.fill(); }
         if (ui.view === "floor") { ctx.fillStyle = "rgba(0,0,0,0.12)"; ctx.fillRect(X, Y, CELL, CELL); }
       } else if (I.tex) {
         ctx.drawImage(texCanvas(I.tex, { dark: true }), X, Y, CELL, CELL);
         ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fillRect(X, Y, CELL, CELL);
         if (I.kind !== "wall") {
           ctx.fillStyle = { door: "#e0a84f", locked: "#f3e3b0", stairs: "#6fa8dc", secret: "#d47ce0", extra: "#7fbf6a" }[I.kind];
-          ctx.font = "bold 13px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.font = "bold 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
           ctx.fillText({ door: "D", locked: "L", stairs: "S", secret: "X", extra: ch }[I.kind], X + CELL / 2, Y + CELL / 2 + 1);
         }
       } else { ctx.fillStyle = "#f0f"; ctx.fillRect(X, Y, CELL, CELL); }
     }
     ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.beginPath();
-    for (let i = 1; i < 16; i++) { ctx.moveTo(i * CELL + .5, 0); ctx.lineTo(i * CELL + .5, 16 * CELL); ctx.moveTo(0, i * CELL + .5); ctx.lineTo(16 * CELL, i * CELL + .5); }
+    for (let i = 1; i < N; i++) { ctx.moveTo(i * CELL + .5, 0); ctx.lineTo(i * CELL + .5, N * CELL); ctx.moveTo(0, i * CELL + .5); ctx.lineTo(N * CELL, i * CELL + .5); }
     ctx.stroke();
     for (const [k, x, y] of L.decor || []) {
       const s = App.kindSprite(k); if (!s) continue;
@@ -105,21 +106,20 @@
       const s = App.kindSprite(k); if (!s) continue;
       ctx.drawImage(texCanvas(s), x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2);
       if ((P.npcs || []).some(n => n.id === k)) {
-        ctx.fillStyle = "#7fbf6a"; ctx.beginPath(); ctx.arc(x * CELL + CELL - 6, y * CELL + CELL - 6, 5.5, 0, 7); ctx.fill();
-        ctx.fillStyle = "#0b1a07"; ctx.font = "bold 8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("…", x * CELL + CELL - 6, y * CELL + CELL - 7);
+        ctx.fillStyle = "#7fbf6a"; ctx.beginPath(); ctx.arc(x * CELL + CELL - 4, y * CELL + CELL - 4, 4, 0, 7); ctx.fill();
       }
       if (P.monsters.some(m => m.id === k)) {
         ctx.fillStyle = P.monsters.find(m => m.id === k).boss ? "#e0675a" : "#c0603a";
-        ctx.fillRect(x * CELL + CELL - 11, y * CELL + CELL - 11, 11, 11);
-        ctx.fillStyle = "#fff"; ctx.font = "bold 9px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText(n, x * CELL + CELL - 5.5, y * CELL + CELL - 5);
+        ctx.fillRect(x * CELL + CELL - 9, y * CELL + CELL - 9, 9, 9);
+        ctx.fillStyle = "#fff"; ctx.font = "bold 8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(n, x * CELL + CELL - 4.5, y * CELL + CELL - 4);
       }
     }
     for (const e of L.events) {
       const [x, y] = e.at, ops = e.do.map(a => a[0]);
       const icon = ops.includes("STAIRS") ? "⇅" : ops.includes("WIN") ? "★" : ops.includes("TELE") ? "✦" : ops.includes("OPEN") ? "⚙" : ops.includes("HEAL") ? "+" : ops.includes("ITEM") || ops.includes("GOLD") || ops.includes("KEYS") ? "$" : "!";
-      ctx.fillStyle = "#ffd54a"; ctx.beginPath(); ctx.arc(x * CELL + 7, y * CELL + 7, 6.5, 0, 7); ctx.fill();
-      ctx.fillStyle = "#1a1207"; ctx.font = "bold 10px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(icon, x * CELL + 7, y * CELL + 7.5);
+      ctx.fillStyle = "#ffd54a"; ctx.beginPath(); ctx.arc(x * CELL + 5.5, y * CELL + 5.5, 5.5, 0, 7); ctx.fill();
+      ctx.fillStyle = "#1a1207"; ctx.font = "bold 8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(icon, x * CELL + 5.5, y * CELL + 6);
     }
     // where you arrive: start + stairs from other levels
     const arrows = [];
@@ -143,17 +143,17 @@
     }
   }
   function drawArrow(ctx, x, y, f, col, small) {
-    const cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2, r = small ? 6 : 9;
+    const cx = x * CELL + CELL / 2, cy = y * CELL + CELL / 2, r = small ? 4 : 6;
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(f * Math.PI / 2);
     ctx.fillStyle = col; ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(0, -r - (small ? 6 : 2)); ctx.lineTo(r, r * 0.4); ctx.lineTo(-r, r * 0.4); ctx.closePath();
+    ctx.beginPath(); ctx.moveTo(0, -r - (small ? 4 : 2)); ctx.lineTo(r, r * 0.4); ctx.lineTo(-r, r * 0.4); ctx.closePath();
     if (!small) ctx.stroke(); ctx.fill(); ctx.restore();
   }
 
   // ------------------------------------------------------------------ painting
   function applyBrush(P, L, x, y, ch) {
-    if (x < 0 || y < 0 || x > 15 || y > 15) return;
-    if ((x === 0 || y === 0 || x === 15 || y === 15)) {
+    if (x < 0 || y < 0 || x > M || y > M) return;
+    if ((x === 0 || y === 0 || x === M || y === M)) {
       const I = cellInfo(theme(L), ch);
       if (!I.solid || "DLX".includes(ch)) return;          // the border stays solid
     }
@@ -166,14 +166,14 @@
   }
   function onMap(cv, L, li) {
     const P = App.P;
-    const at = e => { const r = cv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * 16), Math.floor((e.clientY - r.top) / r.height * 16)]; };
+    const at = e => { const r = cv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * N), Math.floor((e.clientY - r.top) / r.height * N)]; };
     let lastPaint = null, startCell = null;
     cv.oncontextmenu = e => e.preventDefault();
     cv.onpointerdown = e => {
       e.preventDefault();
       try { cv.setPointerCapture(e.pointerId); } catch (er) { }
       const [x, y] = at(e);
-      if (x < 0 || y < 0 || x > 15 || y > 15) return;
+      if (x < 0 || y < 0 || x > M || y > M) return;
       if (ui.pick) { finishPick(x, y); return; }
       if (e.button === 2 || ui.tool === "select") { select(x, y); return; }
       const tool = ui.tool;
@@ -192,7 +192,7 @@
           const st = [[x, y]], seen = new Set();
           while (st.length) {
             const [px, py] = st.pop(), k = px + "," + py;
-            if (px < 0 || py < 0 || px > 15 || py > 15 || seen.has(k) || L.map[py][px] !== from) continue;
+            if (px < 0 || py < 0 || px > M || py > M || seen.has(k) || L.map[py][px] !== from) continue;
             seen.add(k); applyBrush(P, L, px, py, ch);
             st.push([px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1]);
           }
@@ -249,7 +249,7 @@
     };
     cv.onpointermove = e => {
       const [x, y] = at(e);
-      const hv = (x >= 0 && y >= 0 && x < 16 && y < 16) ? [x, y] : null;
+      const hv = (x >= 0 && y >= 0 && x < N && y < N) ? [x, y] : null;
       if (!ui.painting) { if (String(hv) !== String(ui.hover)) { ui.hover = hv; drawMap(cv, App.P.levels[li], li); updHover(hv, L); } return; }
       if (!hv) return;
       if (ui.tool === "paint") {
@@ -300,7 +300,7 @@
   // ------------------------------------------------------------------ inspector
   function inspector(L, li) {
     const P = App.P, T = theme(L), [x, y] = App.sel.cell, ch = L.map[y][x], I = cellInfo(T, ch);
-    const border = x === 0 || y === 0 || x === 15 || y === 15;
+    const border = x === 0 || y === 0 || x === M || y === M;
     const typeOpts = [...T.walls.map((w, i) => [w.ch, `Wall ${i + 1} (${w.ch})`]), ["D", "Door"], ["L", "Locked door (needs a key)"], ["S", "Stairs"], ["X", "Secret wall (looks like wall 1)"],
       ...(T.extra ? [[T.extra.ch, `Extra wall (${T.extra.ch})`]] : []), ["__open", "Open space"]];
     const cur = I.kind === "open" ? "__open" : ch;
@@ -323,7 +323,7 @@
             [h("option", { value: "", selected: !I.open.ceil || null }, "— open sky —"), ...flats.map(f => h("option", { value: f, selected: f === I.open.ceil || null }, f))])] : []),
         ...(I.kind === "wall" || I.kind === "extra" ? [h("label", {}, "Texture"), h("div", {}, texThumb(I.tex))] : [])),
       I.kind === "stairs" && !eventAt(L, x, y) ? h("div", { class: "hint", style: { color: "var(--bad)", marginTop: "6px" } }, "Stairs need an event with STAIRS — add one below.") : null,
-      I.kind === "secret" ? h("div", { class: "hint", style: { marginTop: "6px" } }, "Press 1 facing it to open it; hint at it with a message nearby.") : null);
+      I.kind === "secret" ? h("div", { class: "hint", style: { marginTop: "6px" } }, "Press B facing it to open it; hint at it with a message nearby.") : null);
 
     const o = objAt(L, x, y), d = decorAt(L, x, y), ev = eventAt(L, x, y);
     const kinds = [["", "— none —"], ...P.monsters.map(m => [m.id, "monster: " + m.name]), ...(P.npcs || []).map(n => [n.id, "person: " + n.name]), ...P.props.map(p => [p.id, "prop: " + p.id])];
@@ -344,24 +344,24 @@
           }) }, [["", "— none —"], ...P.decor.map(p => [p.id, p.id + (p.blocks ? " (solid)" : "")])].map(([v, t]) => h("option", { value: v, selected: (d ? d[0] : "") === v || null }, t)))),
       o && P.props.find(p => p.id === o[0] && p.shop) && !L.shop ? h("div", { class: "hint", style: { color: "var(--bad)" } }, "A merchant needs a shop: set one up in Level properties.") : null,
       o && (P.npcs || []).some(n => n.id === o[0]) ? h("div", { class: "row", style: { marginTop: "8px" } },
-        h("span", { class: "hint" }, "Walk into them or press 1 facing them to talk."),
+        h("span", { class: "hint" }, "Walk into them or press B facing them to talk."),
         h("button", { class: "small primary", onclick: () => { App.sel.npc = P.npcs.findIndex(n => n.id === o[0]); App.tab = "npcs"; App.render(); } }, "Edit what they say →")) : null);
 
     return h("div", {}, cellCard, objCard, eventCard(L, li, x, y, ev, I));
   }
-  function texThumb(t) { const c = texCanvas(t); const k = h("canvas", { width: 32, height: 32, style: { width: "48px", height: "48px", imageRendering: "pixelated", borderRadius: "3px" } }); k.getContext("2d").drawImage(c, 0, 0); return k; }
+  function texThumb(t) { const c = texCanvas(t); const k = h("canvas", { width: c.width, height: c.height, style: { width: "64px", height: "64px", imageRendering: "pixelated", borderRadius: "3px" } }); k.getContext("2d").drawImage(c, 0, 0); return k; }
 
   function eventCard(L, li, x, y, ev, I) {
     const P = App.P;
     const card = h("div", { class: "card" }, h("h3", {}, "Event"));
-    const edge = x === 0 || x === 15;
+    const edge = x === 0 || x === M;
     if (!ev) {
       if (edge) { card.append(h("div", { class: "hint" }, "Events can't sit in the left or right border column.")); return card; }
       const T = theme(L);
       const add = (label, mk) => h("button", { class: "small", onclick: () => App.commit(P => {
         const L2 = P.levels[li]; const e = mk(P, L2); if (e) L2.events.push(Object.assign({ at: [x, y] }, e));
       }) }, label);
-      card.append(h("div", { class: "hint", style: { marginBottom: "6px" } }, I.solid ? "On a wall cell (stairs, a lever) an event runs when you walk into it or press 1 facing it." : "On an open cell an event runs when you step there."),
+      card.append(h("div", { class: "hint", style: { marginBottom: "6px" } }, I.solid ? "On a wall cell (stairs, a lever) an event runs when you walk into it or press B facing it." : "On an open cell an event runs when you step there."),
         h("div", { class: "row tight" },
           add("Message", () => ({ once: true, do: [["MSG", "SOMETHING HAPPENS HERE"]] })),
           I.kind === "open" ? add("Chest", (P, L2) => { if (!objAt(L2, x, y) && P.props.some(p => p.id === "CHEST")) { L2.objects = L2.objects || []; L2.objects.push(["CHEST", x, y, 1]); } return { once: true, do: [["ITEM", P.consumables[0].id, 1], ["GOLD", 20], ...(objAt(L2, x, y) ? [["TAKE"]] : []), ["MSG", "A CHEST! A " + P.consumables[0].id + "|AND 20 GOLD"], ["SOUND", "PICKUP"]] }; }) : null,
@@ -386,45 +386,78 @@
     return card;
   }
   // ------------------------------------------------------------------ preview
+  /* the engine's own view, with the step / turn animation (the camera poses):
+     arrow keys or the buttons walk the selected cell around */
   function preview(L, li) {
-    const cv = h("canvas", { class: "view3d" });
+    const cv = h("canvas", { class: "view3d", tabindex: 0, title: "Click, then walk with the arrow keys" });
     const note = h("div", { class: "hint" });
+    let busy = false;
+    const gi = () => App.good ? App.good.project.levels.findIndex(l => l.id === L.id) : -1;
+    const frame = (cx, cy, f, pose) => {
+      const g = App.good, i = gi();
+      if (!g || i < 0 || !App.poses) return;
+      const img = Render3D.render(g, LAY, App.poses, cx, cy, f, pose, i, { objects: Render3D.levelObjects(g, LAY, i) });
+      Render3D.toCanvas(cv, img, App.palById(g.project.levels[i].palette).colors);
+    };
     const draw = () => {
-      const g = App.good; if (!g) { note.textContent = "compiling…"; return; }
-      const gi = g.project.levels.findIndex(l => l.id === L.id);
-      if (gi < 0) { note.textContent = "fix the problems below to preview this level"; return; }
+      const g = App.good; if (!g || !App.poses) { note.textContent = "compiling…"; return; }
+      const i = gi();
+      if (i < 0) { note.textContent = "fix the problems below to preview this level"; return; }
       const [x, y] = App.sel.cell;
-      const stale = App.result && App.result.errors.length;
-      const T = g.info.THEME[g.project.levels[gi].theme];
-      const ch = g.project.levels[gi].map[y][x];
-      if (T.walls.has(ch)) { note.textContent = "standing inside a wall — select an open cell"; }
-      else note.textContent = stale ? "showing the last valid version" : "";
-      App.screen3d(cv, Render3D.render(g, LAY, g.rom, x, y, App.sel.facing, 0, gi));
+      const T = g.info.THEME[g.project.levels[i].theme];
+      const ch = g.project.levels[i].map[y][x];
+      note.textContent = T && T.walls.has(ch) ? "standing inside a wall: select an open cell" : (App.result && App.result.errors.length ? "showing the last valid version" : "");
+      frame(x, y, App.sel.facing, 0);
     };
     App.onCompiled = draw;
     setTimeout(draw);
-    const move = (fwd) => {
+    const play = (seq, done) => {
+      busy = true;
+      let k = 0;
+      const tick = () => {
+        if (k < seq.length) { frame(...seq[k++]); setTimeout(tick, 55); }
+        else { busy = false; done(); }
+      };
+      tick();
+    };
+    const open = (x, y) => { const I = cellInfo(theme(L), L.map[y][x]); return I.kind === "open"; };
+    const move = fwd => {
+      if (busy) return;
       const [x, y] = App.sel.cell, f = App.sel.facing, d = [[0, -1], [1, 0], [0, 1], [-1, 0]][f];
       const nx = x + d[0] * fwd, ny = y + d[1] * fwd;
-      if (nx < 0 || ny < 0 || nx > 15 || ny > 15) return;
-      const I = cellInfo(theme(L), L.map[ny][nx]);
-      if (I.kind !== "open") return;
-      App.sel.cell = [nx, ny]; App.render();
+      if (nx < 0 || ny < 0 || nx > M || ny > M || !open(nx, ny)) {
+        if (fwd > 0) play([[x, y, f, 1], [x, y, f, 0]], () => {});
+        return;
+      }
+      const seq = fwd > 0 ? [1, 2, 3, 4, 5].map(p => [x, y, f, p]) : [5, 4, 3, 2, 1].map(p => [nx, ny, f, p]);
+      play(seq, () => { App.sel.cell = [nx, ny]; App.render(); });
     };
-    const turn = k => { App.sel.facing = (App.sel.facing + k + 4) & 3; App.render(); };
+    const turn = k => {
+      if (busy) return;
+      const [x, y] = App.sel.cell, f = App.sel.facing;
+      const seq = k > 0 ? [11, 12, 13, 14, 15].map(p => [x, y, f, p]) : [15, 14, 13, 12, 11].map(p => [x, y, (f + 3) & 3, p]);
+      play(seq, () => { App.sel.facing = (f + k + 4) & 3; App.render(); });
+    };
+    cv.onkeydown = e => {
+      const k = { ArrowUp: () => move(1), ArrowDown: () => move(-1), ArrowLeft: () => turn(-1), ArrowRight: () => turn(1) }[e.key];
+      if (k) { e.preventDefault(); k(); }
+    };
+    if (App.lvl.focusView) setTimeout(() => cv.focus({ preventScroll: true }));
+    cv.onfocus = () => { App.lvl.focusView = true; };
+    cv.onblur = () => { setTimeout(() => { if (document.activeElement && document.activeElement.tagName !== "BODY") App.lvl.focusView = false; }); };
     return h("div", { class: "card" }, h("h3", {}, "View from the selected cell"), cv, note,
       h("div", { class: "row tight", style: { marginTop: "8px" } },
-        h("button", { onclick: () => turn(-1), title: "Turn left" }, "⟲"), h("button", { onclick: () => move(1), title: "Step forward" }, "▲"),
-        h("button", { onclick: () => move(-1), title: "Step back" }, "▼"), h("button", { onclick: () => turn(1), title: "Turn right" }, "⟳"),
+        h("button", { onclick: () => turn(-1), title: "Turn left (←)" }, "⟲"), h("button", { onclick: () => move(1), title: "Step forward (↑)" }, "▲"),
+        h("button", { onclick: () => move(-1), title: "Step back (↓)" }, "▼"), h("button", { onclick: () => turn(1), title: "Turn right (→)" }, "⟳"),
         h("span", { class: "hint" }, "facing " + ["north", "east", "south", "west"][App.sel.facing]), h("span", { style: { flex: 1 } }),
         h("button", { onclick: () => App.commit(P => { P.start = [L.id, App.sel.cell[0], App.sel.cell[1], App.sel.facing]; }), title: "Begin the game here" }, "Start here"),
-        h("button", { class: "primary", onclick: () => App.play({ level: li, x: App.sel.cell[0], y: App.sel.cell[1], f: App.sel.facing }) }, "▶ Play from here")));
+        h("button", { class: "primary", onclick: () => App.play({ level: L.id, x: App.sel.cell[0], y: App.sel.cell[1], f: App.sel.facing }), title: "Download a test ROM that starts here" }, "▶ Test ROM from here")));
   }
 
   // ------------------------------------------------------------------ level list + properties
   function newLevel(P) {
     const T = P.themes[0], id = App.uniqueId("LEVEL" + (P.levels.length + 1), P.levels.map(l => l.id));
-    const map = Array.from({ length: 16 }, (_, y) => Array.from({ length: 16 }, (_, x) => (x === 0 || y === 0 || x === 15 || y === 15) ? T.walls[0].ch : T.open_as).join(""));
+    const map = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => (x === 0 || y === 0 || x === M || y === M) ? T.walls[0].ch : T.open_as).join(""));
     return { id, name: id.replace(/(\d+)$/, " $1").slice(0, 12), theme: T.id, palette: App.pals()[0].id, music: P.levels[0] ? P.levels[0].music : P.songs[0].id, map, events: [], objects: [], decor: [], shop: null };
   }
   function props(L, li) {
@@ -447,7 +480,7 @@
         })),
         ...App.field("Palette", App.sel_(L.palette || App.pals()[0].id, App.pals().map(p => p.id), (P, v) => { P.levels[li].palette = v; })),
         ...App.field("Music", h("div", { class: "row tight" }, App.sel_(L.music, P.songs.map(s => s.id), (P, v) => { P.levels[li].music = v; }),
-          h("button", { class: "small", onclick: () => { const s = P.songs.find(s => s.id === L.music); if (s) PSGPreview.playSong(s, LAY); } }, "▶"), h("button", { class: "small", onclick: () => PSGPreview.stop() }, "■"))),
+          h("button", { class: "small", onclick: () => { const s = P.songs.find(s => s.id === L.music); if (s) Snd.playSong(s); } }, "▶"), h("button", { class: "small", onclick: () => Snd.stop() }, "■"))),
         h("label", {}, "Merchant"),
         h("div", {}, App.check(!!shop, (P, v) => { P.levels[li].shop = v ? { weapons: Math.min(2, P.weapons.length - 1), armors: Math.min(2, P.armors.length - 1), goods: [P.consumables[0].id], inn: 10 } : null; }, "this level has a shop"),
           shop ? h("div", { class: "form stack", style: { marginTop: "6px" } },
@@ -457,7 +490,7 @@
               const g = P.levels[li].shop.goods; if (v && !g.includes(c.id)) g.push(c.id); if (!v) g.splice(g.indexOf(c.id), 1);
               P.levels[li].shop.goods = P.consumables.map(c => c.id).filter(x => g.includes(x));
             }, c.id))),
-            ...App.field("Inn price", App.num(shop.inn, (P, v) => { P.levels[li].shop.inn = v; }, 0, 255), "gold per night")) : null)));
+            ...App.field("Inn price", App.num(shop.inn, (P, v) => { P.levels[li].shop.inn = v; }, 0, 9999), "gold per night")) : null)));
   }
 
   App.tabs.levels = function () {
@@ -477,9 +510,9 @@
         App.ask(`Delete level ${L.id}?` + (u.length ? ` It is referenced by: ${u.join(", ")} (those stairs will need a new target).` : "")).then(ok => ok &&
           App.commit(P => { P.levels.splice(li, 1); App.sel.level = Math.max(0, li - 1); if (P.start[0] === L.id) P.start = [P.levels[0].id, 1, 1, 2]; }));
       } }, "Delete")],
-      (l, i) => { const k = h("canvas", { width: 16, height: 16, style: { width: "32px", height: "32px", borderRadius: "3px" } }); miniMap(k, l); return [k, h("div", { class: "nm" }, l.name, h("div", { class: "sub" }, `${l.id} · ${l.theme}`))]; });
+      (l, i) => { const k = h("canvas", { width: N, height: N, style: { width: "32px", height: "32px", borderRadius: "3px" } }); miniMap(k, l); return [k, h("div", { class: "nm" }, l.name, h("div", { class: "sub" }, `${l.id} · ${l.theme}`))]; });
 
-    const cv = h("canvas", { class: "map" + (ui.pick ? " picking" : ""), width: 16 * CELL, height: 16 * CELL, style: { width: 16 * CELL + "px" } });
+    const cv = h("canvas", { class: "map" + (ui.pick ? " picking" : ""), width: N * CELL, height: N * CELL, style: { width: N * CELL + "px" } });
     drawMap(cv, L, li);
     onMap(cv, L, li);
     const TOOLS = [["select", "⌖", "Select / inspect (or right-click)"], ["paint", "✎", "Paint cells"], ["rect", "▭", "Fill a rectangle"], ["fill", "◧", "Flood fill"], ["pickc", "⊙", "Pick a cell type from the map"],
@@ -510,12 +543,12 @@
     } else if (ui.tool === "object") {
       const kinds = [...P.monsters.map(m => [m.id, m.sprite[0], m.name]), ...(P.npcs || []).map(n => [n.id, n.sprite, n.name]), ...P.props.map(p => [p.id, p.sprite, p.id])];
       if (!ui.objKind || !kinds.some(k => k[0] === ui.objKind)) ui.objKind = kinds[0] && kinds[0][0];
-      pal = h("div", {}, h("div", { class: "brushes" }, kinds.map(([id, s, nm]) => { const k = h("canvas", { width: 32, height: 32 }); k.getContext("2d").drawImage(texCanvas(s), 0, 0); return h("div", { class: "brush" + (ui.objKind === id ? " on" : ""), title: nm, onclick: () => { ui.objKind = id; App.render(); } }, k, nm.slice(0, 9)); })),
+      pal = h("div", {}, h("div", { class: "brushes" }, kinds.map(([id, s, nm]) => { const k = h("canvas", { width: 32, height: 32 }); k.getContext("2d").drawImage(texCanvas(s), 0, 0, 32, 32); return h("div", { class: "brush" + (ui.objKind === id ? " on" : ""), title: nm, onclick: () => { ui.objKind = id; App.render(); } }, k, nm.slice(0, 9)); })),
         P.monsters.some(m => m.id === ui.objKind) ? h("div", { class: "row tight", style: { marginTop: "6px" } }, h("span", { class: "hint" }, "group size"), [1, 2, 3].map(n => h("button", { class: "small" + (ui.objN === n ? " primary" : ""), onclick: () => { ui.objN = n; App.render(); } }, n))) : null,
-        h("div", { class: "hint", style: { marginTop: "4px" } }, `${(L.objects || []).length}/${LAY.max_vis} objects on this level`));
+        h("div", { class: "hint", style: { marginTop: "4px" } }, `${(L.objects || []).length}/${LAY.limits.objects_per_level} objects on this level`));
     } else if (ui.tool === "decor") {
       if (!ui.decorKind || !P.decor.some(k => k.id === ui.decorKind)) ui.decorKind = P.decor[0] && P.decor[0].id;
-      pal = h("div", { class: "brushes" }, P.decor.map(d => { const k = h("canvas", { width: 32, height: 32 }); k.getContext("2d").drawImage(texCanvas(d.sprite), 0, 0); return h("div", { class: "brush" + (ui.decorKind === d.id ? " on" : ""), title: d.id + (d.blocks ? " (solid)" : ""), onclick: () => { ui.decorKind = d.id; App.render(); } }, k, d.id.slice(0, 9)); }));
+      pal = h("div", { class: "brushes" }, P.decor.map(d => { const k = h("canvas", { width: 32, height: 32 }); k.getContext("2d").drawImage(texCanvas(d.sprite), 0, 0, 32, 32); return h("div", { class: "brush" + (ui.decorKind === d.id ? " on" : ""), title: d.id + (d.blocks ? " (solid)" : ""), onclick: () => { ui.decorKind = d.id; App.render(); } }, k, d.id.slice(0, 9)); }));
     } else pal = h("div", { class: "hint" }, { event: "Click a cell to add an event, or to select its event.", erase: "Click a cell to remove its object, scenery and event.", start: "Click where the game begins (facing: as in the preview)." }[ui.tool]);
 
     const pickBar = ui.pick ? h("div", { class: "card", style: { borderColor: "var(--accent)" } }, h("b", {}, "Pick a cell on the map"), " for the event action",
@@ -533,7 +566,7 @@
   };
   function miniMap(k, L) {
     const T = theme(L), x = k.getContext("2d");
-    for (let y = 0; y < 16; y++) for (let xx = 0; xx < 16; xx++) {
+    for (let y = 0; y < N; y++) for (let xx = 0; xx < N; xx++) {
       const I = cellInfo(T, L.map[y][xx]);
       x.fillStyle = I.kind === "open" ? (I.ceil ? "#8a7d5c" : "#7cc4ff") : I.kind === "stairs" ? "#6fa8dc" : I.kind === "door" || I.kind === "locked" ? "#c0603a" : "#2b313d";
       x.fillRect(xx, y, 1, 1);

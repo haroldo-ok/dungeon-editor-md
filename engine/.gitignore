@@ -1,0 +1,6 @@
+out/
+res/banks.bin
+inc/gen.h
+gen/
+tests/gpgx_drive
+__pycache__/

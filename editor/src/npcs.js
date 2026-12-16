@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   const App = window.App, LAY = App.LAY;
-  const blankSprite = () => Array.from({ length: 32 }, () => ".".repeat(32));
+  const blankSprite = () => Array.from({ length: 64 }, () => ".".repeat(64));
   const sim = { npc: null, st: null, gen: null, step: null, box: "", log: [] };
 
   // ------------------------------------------------------------------ simulator
@@ -41,7 +41,7 @@
       else if (op === "STAIRS") log(`you go to ${a[1]} ${a[2]},${a[3]}`);
       else if (op === "OPEN") log(`the wall at ${a[1]},${a[2]} opens`);
       else if (op === "TAKE") { st.gone = true; log("they leave for good"); }
-      else if (op === "SOUND") { const s = App.P.sounds.find(s => s.id === a[1]); if (s) PSGPreview.playSfx(s); log("sound " + a[1]); }
+      else if (op === "SOUND") { const s = App.P.sounds.find(s => s.id === a[1]); if (s) Snd.playSfx(s); log("sound " + a[1]); }
       else if (op === "WIN") log("the quest is won: the ending plays");
     }
   }
@@ -61,7 +61,7 @@
     if (!sim.step && !sim.box) sim.log.push("(nothing is said)");
   }
   /* the 2-line message box in the game's font */
-  function drawBox(cv, text) { App.drawTiles(cv, App.textBoxMap(text || "", LAY.msg_w + 2, 2), App.hudTilesNow()); }
+  function drawBox(cv, text) { App.drawTiles(cv, App.textBoxMap(text || "", App.msgW() + 2, 2), App.hudTilesNow()); }
   function simCard(npc) {
     if (sim.npc !== npc.id || !sim.st) { sim.npc = npc.id; sim.st = freshState(); sim.gen = null; sim.step = null; sim.box = ""; sim.log = []; }
     const P = App.P, st = sim.st;
@@ -107,7 +107,7 @@
       if ((a[0] === "SET" || a[0] === "CLEAR") && a[1] === from) a[1] = to;
       if (a[0] === "IF") { let c = a[1]; while (c && c[0] === "NOT") c = c[1]; if (c && c[0] === "FLAG" && c[1] === from) c[1] = to; }
     }, P));
-    return h("div", { class: "card" }, h("h3", {}, `Quest flags (${rows.size}/${LAY.max_flags})`),
+    return h("div", { class: "card" }, h("h3", {}, `Quest flags (${rows.size}/${LAY.limits.flags})`),
       h("div", { class: "hint", style: { marginBottom: "6px" } }, "Flags are saved with the game. Any script (an NPC's or an event's) can set, clear or test them; rename one here and every script follows."),
       rows.size ? h("table", { class: "grid" }, h("tr", {}, h("th", {}, "flag"), h("th", {}, "set / cleared by"), h("th", {}, "tested by")),
         [...rows].map(([f, r]) => h("tr", {},
@@ -135,16 +135,16 @@
         const u = App.usage("kind", N.id); if (u.length) return toast(`${N.id} stands in ${u.join(", ")} — remove them there first`, "bad");
         App.ask(`Delete ${N.name}?`).then(ok => ok && App.commit(P => { P.npcs.splice(ni, 1); App.sel.npc = Math.max(0, ni - 1); }));
       } }, "Delete")],
-      n => { const k = h("canvas", { width: 32, height: 32, style: { width: "28px", height: "28px" } }); k.getContext("2d").drawImage(App.texCanvas(n.sprite), 0, 0);
+      n => { const k = h("canvas", { width: 32, height: 32, style: { width: "28px", height: "28px" } }); k.getContext("2d").drawImage(App.texCanvas(n.sprite), 0, 0, 32, 32);
         const pl = placed(n.id); return [k, h("div", { class: "nm" }, n.name, h("div", { class: "sub" }, pl.length ? pl.map(p => p[0]).join(", ") : "not placed"))]; });
     if (!N) return h("div", {}, h("h2", {}, "People"), h("div", { class: "split" }, list, h("div", {}, h("div", { class: "card hint" }, "No NPCs yet. Add one, then place it in a level with the ☺ tool."), flagsCard())));
     const up = fn => (P, v) => fn(P.npcs[ni], v);
-    const ed = Pix.editor({ LAY, rows: N.sprite, transparent: true, scale: 12, preview: "sprite", name: N.id, onCommit: rows => App.commit(P => { P.npcs[ni].sprite = rows; }) });
+    const ed = Pix.editor({ LAY, rows: N.sprite, transparent: true, scale: 7, preview: "sprite", name: N.id, onCommit: rows => App.commit(P => { P.npcs[ni].sprite = rows; }) });
     const pl = placed(N.id);
     return h("div", {},
       h("h2", {}, "People"),
       h("div", { class: "split" },
-        h("div", {}, list, h("div", { class: "hint", style: { marginTop: "6px" } }, "NPCs stand in the way and talk when you walk into them or press 1 facing them. Each one placed counts as an object (16 per level).")),
+        h("div", {}, list, h("div", { class: "hint", style: { marginTop: "6px" } }, "People stand in the way and talk when you walk into them or press B facing them. Each one placed counts as an object (48 per level).")),
         h("div", {},
           h("div", { class: "split", style: { gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" } },
             h("div", { class: "card" }, h("h3", {}, "Who"),
@@ -154,14 +154,14 @@
                   App.commit(P => { App.renameRefs(P, "kind", N.id, v); P.npcs[ni].id = v; });
                 } }), "used in the editor only"),
                 ...App.field("Name", App.text(N.name, up((n, v) => { n.name = v; }), { max: 14 })),
-                ...App.field("Size", App.sel_(N.size, LAY.sizes, up((n, v) => { n.size = v; })))),
+                ...App.field("Size", App.sel_(N.size, P.sizes.map(s => s.id), up((n, v) => { n.size = v; })))),
               h("h3", {}, "Where they stand"),
               pl.length ? h("div", { class: "row" }, pl.map(([id, li, x, y]) => h("button", { class: "small", onclick: () => { App.sel.level = li; App.sel.cell = [x, y]; App.tab = "levels"; App.render(); } }, `${id} ${x},${y} →`)))
                 : h("div", { class: "hint" }, "Not placed yet: in Levels, pick the ☺ tool and choose " + N.name + "."),
               h("div", { class: "hint", style: { marginTop: "6px" } }, "OPEN and TELE in the script act on the level they stand on.")),
             simCard(N)),
           h("div", { class: "card" }, h("h3", {}, "What they say and do"),
-            h("div", { class: "hint", style: { marginBottom: "8px" } }, "SAY shows a page and waits for button 1; ASK offers YES / NO; IF branches on quest flags, items, keys or gold. Lines wrap to 2 rows of " + LAY.msg_w + "; use | to break a line."),
+            h("div", { class: "hint", style: { marginBottom: "8px" } }, "SAY shows a page and waits for B; ASK offers YES / NO; IF branches on quest flags, items, keys or gold. Lines wrap to 2 rows of " + App.msgW() + "; use | to break a line."),
             App.scriptEditor({ get: P => P.npcs[ni].talk, ctx: { cell: pl[0] ? [pl[0][2], pl[0][3]] : [1, 1] } })),
           h("div", { class: "card" }, h("h3", {}, "Sprite"), ed),
           flagsCard())));

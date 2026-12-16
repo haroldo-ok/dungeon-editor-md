@@ -52,9 +52,9 @@
       }) }, "Duplicate"),
       h("button", { class: "small", disabled: P.themes.length >= LAY.limits.themes || null, onclick: () => App.commit(P => {
         const id = App.uniqueId("SET", P.themes.map(t => t.id));
-        P.themes.push({ id, walls: [{ ch: "#", tex: blank(32, 32, "2") }], door: blank(32, 32, "5"), locked: blank(32, 32, "6"), stairs: blank(32, 32, "1"), extra: null,
-          flats: [{ name: "floor", tex: blank(16, 16, "e") }, { name: "ceiling", tex: blank(16, 16, "1") }], opens: [{ ch: ".", floor: "floor", ceil: "ceiling" }, { ch: ",", floor: "floor", ceil: null }],
-          sky: blank(64, 24, "c"), open_as: "." });
+        P.themes.push({ id, walls: [{ ch: "#", tex: blank(64, 64, "2") }], door: blank(64, 64, "5"), locked: blank(64, 64, "6"), stairs: blank(64, 64, "1"), extra: null,
+          flats: [{ name: "floor", tex: blank(32, 32, "e") }, { name: "ceiling", tex: blank(32, 32, "1") }], opens: [{ ch: ".", floor: "floor", ceil: "ceiling" }, { ch: ",", floor: "floor", ceil: null }],
+          sky: blank(128, 48, "c"), open_as: "." });
         App.sel.theme = P.themes.length - 1;
       }) }, "+ Blank"),
       h("button", { class: "small danger", disabled: P.themes.length <= 1 || null, onclick: () => {
@@ -62,14 +62,15 @@
         if (u.length) return toast(`Used by ${u.join(", ")} — give those levels another texture set first`, "bad");
         App.ask(`Delete texture set ${T.id}?`).then(ok => ok && App.commit(P => { P.themes.splice(ti, 1); App.sel.theme = Math.max(0, ti - 1); }));
       } }, "Delete")],
-      t => { const k = h("canvas", { width: 32, height: 32, style: { width: "28px", height: "28px", borderRadius: "3px" } }); k.getContext("2d").drawImage(App.texCanvas(t.walls[0].tex), 0, 0); return [k, h("div", { class: "nm" }, t.id, h("div", { class: "sub" }, App.usage("theme", t.id).join(", ") || "unused"))]; });
+      t => { const k = h("canvas", { width: 32, height: 32, style: { width: "28px", height: "28px", borderRadius: "3px" } }); k.getContext("2d").drawImage(App.texCanvas(t.walls[0].tex), 0, 0, 32, 32); return [k, h("div", { class: "nm" }, t.id, h("div", { class: "sub" }, App.usage("theme", t.id).join(", ") || "unused"))]; });
 
     const slots = slotList(T);
     if (!slots.some(s => s.key === App.sel.slot)) App.sel.slot = "w0";
     const cur = slots.find(s => s.key === App.sel.slot);
     const slotEl = s => {
-      const k = h("canvas", { width: s.tex[0].length, height: s.tex.length, class: s.kind === "sky" ? "wide" : "" });
-      k.getContext("2d").drawImage(App.texCanvas(s.tex), 0, 0);
+      const sw = s.kind === "sky" ? 96 : 48, sh = s.kind === "sky" ? 36 : 48;
+      const k = h("canvas", { width: sw, height: sh, class: s.kind === "sky" ? "wide" : "" });
+      const kx = k.getContext("2d"); kx.imageSmoothingEnabled = false; kx.drawImage(App.texCanvas(s.tex), 0, 0, sw, sh);
       const kids = [k, s.kind === "flat" ? null : h("div", { class: "t" }, s.label)];
       if (s.kind === "wall") kids.push(h("div", { class: "row tight" }, charInput(P, ti, T, s.ch, (T2, v) => { T2.walls[s.i].ch = v; }),
         T.walls.length > 1 ? h("button", { class: "small danger", title: "Remove this wall", onclick: e => {
@@ -105,7 +106,7 @@
     }) }, "+ floor / ceiling"));
 
     const W = cur.tex[0].length, H = cur.tex.length;
-    const ed = Pix.editor({ LAY, rows: cur.tex, transparent: false, scale: W === 64 ? 9 : W === 16 ? 22 : 13, name: `${T.id}_${cur.label}`.replace(/\s+/g, "_"),
+    const ed = Pix.editor({ LAY, rows: cur.tex, transparent: false, scale: W === 128 ? 5 : W === 32 ? 12 : 7, name: `${T.id}_${cur.label}`.replace(/\s+/g, "_"),
       preview: cur.kind === "sky" ? "sky" : cur.kind === "flat" ? "tile" : "wall",
       onCommit: rows => App.commit(P => setTex(P.themes[ti], cur.key, rows)) });
 
@@ -132,10 +133,10 @@
               const v = App.uniqueId(e.target.value, P.themes.filter((_, i) => i !== ti).map(t => t.id));
               App.commit(P => { App.renameRefs(P, "theme", T.id, v); P.themes[ti].id = v; });
             } }))),
-            h("div", { class: "hint", style: { marginTop: "6px" } }, "Each set takes 3 ROM banks (48 KiB)."))),
+            h("div", { class: "hint", style: { marginTop: "6px" } }, "Each set used with a palette is one 88 KiB texture blob in the ROM (the walls are pre-shaded with that palette's shading)."))),
         h("div", {},
           h("div", { class: "card" }, h("h3", {}, "Textures"), h("div", { class: "slots" }, slots.map(slotEl), adds),
-            h("div", { class: "hint", style: { marginTop: "8px" } }, "Walls, doors and stairs are 32×32; floors and ceilings 16×16 (they tile); the sky is 64×24 and repeats 4 times around you. A secret wall (X) looks like wall 1.")),
+            h("div", { class: "hint", style: { marginTop: "8px" } }, "Walls, doors and stairs are 64×64; floors and ceilings 32×32 (they tile); the sky is 128×48 and repeats 4 times around you. A secret wall (X) looks like wall 1.")),
           h("div", { class: "card" }, h("h3", {}, `Editing: ${cur.label}`), ed),
           h("div", { class: "card" }, h("h3", {}, "Open cell types"),
             h("div", { class: "hint", style: { marginBottom: "6px" } }, "Each open map character pairs a floor with a ceiling (or open sky). At most 4 different floors and 3 different ceilings per set. The level editor adds new pairs for you."),

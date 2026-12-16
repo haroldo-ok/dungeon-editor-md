@@ -1,10 +1,11 @@
-/* Palettes (16 of the Master System's 64 colours each, picked per level and
-   for the title), the wall shading map, the font and the HUD tiles. */
+/* Palettes (16 of the Genesis's 512 colours each, picked per level, for the
+   title and for the HUD), the wall shading map, the font and the HUD tiles. */
 (function () {
   "use strict";
   const App = window.App, LAY = App.LAY;
   const HEX = "0123456789abcdef";
-  const rgbCss = c => `rgb(${c[0] * 85},${c[1] * 85},${c[2] * 85})`;
+  const rgbCss = c => `rgb(${Pix.LV[c[0]]},${Pix.LV[c[1]]},${Pix.LV[c[2]]})`;
+  App.rgbCss = rgbCss;
   const lum = c => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
 
   /* older projects: fill in what they didn't have yet */
@@ -16,21 +17,36 @@
     delete P.shade;
     if (!P.font) P.font = App.deep(D.font);
     if (!P.hud) P.hud = App.deep(D.hud);
-    if (!P.title) P.title = { mode: "text", palette: P.palettes[0].id, image: null, picture: null };
+    if (!P.title) P.title = { mode: "logo", palette: P.palettes[0].id, at: [9, 9], image: null, picture: null };
+    if (!P.title.at) P.title.at = [9, 9];
+    if (!P.hud_palette || !P.palettes.some(p => p.id === P.hud_palette)) P.hud_palette = P.palettes[0].id;
+    if (!P.hud.arrow) P.hud.arrow = App.deep(D.hud.arrow);
+    if (!P.instruments) P.instruments = App.deep(D.instruments);
     if (!P.npcs) P.npcs = [];
     for (const L of P.levels) if (!L.palette) L.palette = P.palettes[0].id;
     return P;
   };
 
-  /* the 64-colour picker */
-  App.smsColorPicker = function (cur, onPick) {
-    const grid = h("div", { class: "smspick" });
-    for (let r = 0; r < 4; r++) for (let g = 0; g < 4; g++) for (let b = 0; b < 4; b++) {
-      const c = [r, g, b], on = cur && cur[0] === r && cur[1] === g && cur[2] === b;
-      grid.append(h("div", { class: "sw" + (on ? " on" : ""), title: `r${r} g${g} b${b}`, style: { background: rgbCss(c) }, onclick: () => onPick(c) }));
+  /* the 512-colour picker: 8 blocks (blue), each red across and green down, plus R/G/B steppers */
+  App.mdColorPicker = function (cur, onPick) {
+    const wrap = h("div", { class: "mdpick" });
+    for (let b = 0; b < 8; b++) {
+      const blk = h("div", { class: "blk", title: "blue " + b });
+      for (let g = 0; g < 8; g++) for (let r = 0; r < 8; r++) {
+        const c = [r, g, b], on = cur && cur[0] === r && cur[1] === g && cur[2] === b;
+        blk.append(h("div", { class: "sw" + (on ? " on" : ""), title: `r${r} g${g} b${b}`, style: { background: rgbCss(c) }, onclick: () => onPick(c) }));
+      }
+      wrap.append(blk);
     }
-    return grid;
+    const c = (cur || [0, 0, 0]).slice();
+    const sw = h("i", { class: "mini", style: { background: rgbCss(c), width: "28px", height: "20px" } });
+    const step = (k, d) => { c[k] = Math.max(0, Math.min(7, c[k] + d)); sw.style.background = rgbCss(c); lbl[k].textContent = "RGB"[k] + c[k]; };
+    const lbl = [0, 1, 2].map(k => h("span", { class: "mono" }, "RGB"[k] + c[k]));
+    return h("div", {}, wrap, h("div", { class: "row tight", style: { marginTop: "6px" } },
+      [0, 1, 2].map(k => h("span", { class: "row tight" }, h("button", { class: "small", onclick: () => step(k, -1) }, "−"), lbl[k], h("button", { class: "small", onclick: () => step(k, 1) }, "+"))),
+      sw, h("button", { class: "small primary", onclick: () => onPick(c.slice()) }, "OK")));
   };
+  App.smsColorPicker = App.mdColorPicker;
   App.popup = function (anchor, content) {
     document.querySelectorAll(".menu.pop").forEach(m => m.remove());
     const m = h("div", { class: "menu pop" }, content);
@@ -62,16 +78,16 @@
     const r = {}; const add = (i, t) => { r[i] = r[i] ? r[i] + ", " + t : t; };
     add(F.fg === undefined ? 15 : F.fg, "text");
     if (F.shadow !== null) add(F.shadow === undefined ? 0 : F.shadow, "text shadow");
-    add(10, "screen border"); add(3, "hit flash");
+    add(3, "hit flash"); add(4, "logo shadow / arrow"); add(15, "logo, cream");
     return r;
   };
 
   App.tabs.palettes = function () {
     const P = App.P, pals = App.pals(), pi = Math.min(App.sel.palette || 0, pals.length - 1), Pa = pals[pi];
     App.sel.palette = pi;
-    const used = id => [...P.levels.filter(l => (l.palette || pals[0].id) === id).map(l => l.id), ...(((P.title || {}).palette || pals[0].id) === id && (P.title || {}).mode !== "picture" ? ["title"] : [])];
+    const used = id => [...P.levels.filter(l => (l.palette || pals[0].id) === id).map(l => l.id), ...(((P.title || {}).palette || pals[0].id) === id ? ["title"] : []), ...(P.hud_palette === id ? ["HUD"] : [])];
     const list = App.list(pals, pi, i => { App.sel.palette = i; App.render(); }, [
-      h("button", { class: "small", disabled: pals.length >= LAY.max_palettes || null, onclick: () => App.commit(P => {
+      h("button", { class: "small", disabled: pals.length >= LAY.limits.palettes || null, onclick: () => App.commit(P => {
         const c = App.deep(pals[pi]); c.id = App.uniqueId(c.id, P.palettes.map(p => p.id)); P.palettes.push(c); App.sel.palette = P.palettes.length - 1;
       }) }, "Duplicate"),
       h("button", { class: "small danger", disabled: pals.length <= 1 || null, onclick: () => {
@@ -82,7 +98,7 @@
     const roles = ROLE();
     const slots = h("div", { class: "palslots" }, Pa.colors.map((c, i) => h("div", { class: "pslot" },
       h("div", { class: "big", style: { background: rgbCss(c) }, title: "Click to pick a colour", onclick: e => {
-        const close = App.popup(e.currentTarget, [h("div", { class: "hint", style: { marginBottom: "6px" } }, `Slot ${i}: the Master System's 64 colours`),
+        const close = App.popup(e.currentTarget, [h("div", { class: "hint", style: { marginBottom: "6px" } }, `Slot ${i}: the Genesis's 512 colours`),
           App.smsColorPicker(c, nc => { close(); App.commit(P => { P.palettes[pi].colors[i] = nc; }); })]);
       } }),
       h("div", { class: "t" }, `${i}`, roles[i] ? h("span", { class: "hint" }, " · " + roles[i]) : null),
@@ -97,16 +113,20 @@
       const L = P.levels.find(l => (l.palette || pals[0].id) === Pa.id) || P.levels[0];
       const gi = g.project.levels.findIndex(l => l.id === L.id); if (gi < 0) return;
       const st = (g.project.start[0] === L.id) ? g.project.start : [L.id, 1, 1, 2];
-      App.screen3d(cv, Render3D.render(g, LAY, g.rom, st[1], st[2], st[3], 0, gi));
+      const img = App.view3d(g, gi, st[1], st[2], st[3], 0);
+      if (img) App.screen3d(cv, img, Pa.colors);
     };
     App.onCompiled = draw; setTimeout(draw);
     const samples = h("div", { class: "row" }, [P.themes[0] && P.themes[0].walls[0].tex, P.themes[0] && P.themes[0].flats[0].tex, P.monsters[0] && P.monsters[0].sprite[0], P.npcs && P.npcs[0] && P.npcs[0].sprite]
-      .filter(Boolean).map(t => { const k = Pix.thumb(LAY, t, t.length === 16 ? 4 : 2); k.style.borderRadius = "4px"; return k; }),
-      P.themes[0] ? (() => { const k = Pix.thumb(LAY, P.themes[0].walls[0].tex, 2, { dark: true, shade: Pa.shade }); k.style.borderRadius = "4px"; k.title = "the same wall, shaded (east/west)"; return k; })() : null);
+      .filter(Boolean).map(t => { const k = Pix.thumb(LAY, t, t.length <= 32 ? 2 : 1); k.style.borderRadius = "4px"; return k; }),
+      P.themes[0] ? (() => { const k = Pix.thumb(LAY, P.themes[0].walls[0].tex, 1, { dark: true, shade: Pa.shade }); k.style.borderRadius = "4px"; k.title = "the same wall, shaded (east/west)"; return k; })() : null);
     return h("div", {},
       h("h2", {}, "Palettes"),
       h("div", { class: "split" },
-        h("div", {}, list, h("div", { class: "hint", style: { marginTop: "6px" } }, `${pals.length}/${LAY.max_palettes}. Each level picks one (Levels ▸ Level properties), and so does the title.`)),
+        h("div", {}, list, h("div", { class: "hint", style: { marginTop: "6px" } }, `${pals.length}/${LAY.limits.palettes}. Each level picks one for its 3D view (Levels ▸ Level properties), and so do the title and the HUD.`),
+          h("div", { class: "card", style: { marginTop: "10px" } }, h("h3", {}, "HUD palette"),
+            h("div", { class: "row" }, App.sel_(P.hud_palette, pals.map(p => p.id), (P, v) => { P.hud_palette = v; }),
+              h("span", { class: "hint" }, "The text, boxes and minimap use this palette on every screen (the Genesis has a palette for the view and one for the HUD).")))),
         h("div", {},
           h("div", { class: "card" }, h("h3", {}, "Palette"),
             h("div", { class: "row", style: { marginBottom: "10px" } }, h("label", {}, "Name"), h("input", { type: "text", value: Pa.id, onchange: e => {
@@ -118,7 +138,7 @@
             h("div", { class: "row", style: { marginTop: "8px" } },
               h("button", { class: "small", onclick: () => App.commit(P => { P.palettes[pi].shade = autoShade(P.palettes[pi].colors); }) }, "Shading: pick darker slots automatically"),
               h("button", { class: "small", onclick: () => App.commit(P => { P.palettes[pi].shade = ENGINE.project.palettes[0].shade.slice(); }) }, "Shading: default"),
-              h("span", { class: "hint" }, "Walls facing east or west draw each slot as its shade. Each palette has its own shading, so levels that share a texture set but not a palette are each shaded right (each such pair takes 2 more ROM banks)."))),
+              h("span", { class: "hint" }, "Walls facing east or west draw each slot as its shade. Each palette has its own shading, so levels that share a texture set but not a palette are each shaded right (each such pair adds an 88 KiB texture blob to the ROM)."))),
           h("div", { class: "card" }, h("h3", {}, "Preview"), h("div", { class: "row", style: { alignItems: "flex-start", gap: "16px" } }, cv, samples)))));
   };
 
@@ -126,7 +146,7 @@
   function hudTilesNow() {
     const P = App.P, F = P.font, H = P.hud;
     const un = rows => DCC.unpix(rows, LAY.transp);
-    return DCC.hudTiles(LAY, un(H.bg), F.glyphs, F.fg, F.shadow, H.frame.map(un));
+    return DCC.hudTiles(un(H.bg), F.glyphs, F.fg, F.shadow, H.frame.map(un), un(H.arrow).map(r => r.map(v => v === LAY.transp ? 0 : v)));
   }
   App.hudTilesNow = hudTilesNow;
   App.textBoxMap = (text, w, n) => sampleMap(text, w, n);
@@ -265,7 +285,7 @@
               h("button", { class: "small", onclick: () => file.click(), title: "A PNG sheet: 16 characters per row in 8x8 cells, in the order shown (export one to see)" }, "Import sheet"),
               h("button", { class: "small", onclick: exportFontSheet }, "Export sheet"),
               h("button", { class: "small", onclick: () => App.commit(P => { P.font = App.deep(ENGINE.project.font); }) }, "Default font"), file),
-            h("div", { class: "hint", style: { marginTop: "6px" } }, "Colours are palette slots, so they follow each level's palette.")),
+            h("div", { class: "hint", style: { marginTop: "6px" } }, "Colours are slots of the HUD palette (Palettes tab).")),
           h("div", { class: "card" }, h("h3", {}, "Preview"), pv,
             h("input", { type: "text", value: sample, style: { width: "100%", marginTop: "8px" }, oninput: e => { App.sel.sampleText = e.target.value; App.drawTiles(pv, sampleMap(App.up(e.target.value), 32), tiles); } }))),
         h("div", {},

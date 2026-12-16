@@ -1,9 +1,9 @@
-/* SMS Dungeon Editor - core: project state, undo, autosave, live compile,
+/* Genesis Dungeon Editor - core: project state, undo, autosave, live compile,
    header / navigation / status bar, and the Game tab. */
 (function () {
   "use strict";
   const LAY = ENGINE.layout;
-  const STORE = "smsdc-project-v1";
+  const STORE = "mddc-project-v1";
   const App = window.App = {
     LAY, P: null, tab: "levels", undo: [], redo: [], result: null, good: null, template: null,
     sel: { level: 0, cell: [1, 1], facing: 2, theme: 0, slot: "w0", monster: 0, mframe: 0, prop: 0, decor: 0, song: 0, voice: 0, screen: "explore" },
@@ -42,7 +42,8 @@
     S.prop = cl(S.prop, P.props.length); S.npc = cl(S.npc || 0, (P.npcs || []).length); S.decor = cl(S.decor, P.decor.length); S.song = cl(S.song, P.songs.length);
   };
   App.load = function (P, label) {
-    if (!P || P.format !== "sms-dungeon-project") { toast("That file is not an SMS Dungeon project", "bad"); return; }
+    if (P && P.format === "sms-dungeon-project") { toast("That is an SMS Dungeon project: the Genesis editor uses its own format (64x64 art, 32x32 maps)", "bad"); return; }
+    if (!P || P.format !== "md-dungeon-project") { toast("That file is not a Genesis Dungeon project", "bad"); return; }
     if (App.P) { App.undo.push(JSON.stringify(App.P)); App.redo = []; }
     App.P = App.migrate(P); App.fixSel(); App.sel.level = Math.min(App.sel.level, P.levels.length - 1);
     App.changed();
@@ -54,9 +55,9 @@
   App.scheduleCompile = () => { clearTimeout(ctm); ctm = setTimeout(App.compileNow, 200); };
   App.compileNow = () => {
     clearTimeout(ctm);
-    if (!App.template) return null;
+    if (!App.engine) return null;
     let r;
-    try { r = DCC.compile(deep(App.P), LAY, App.template); }
+    try { r = DCC.compile(deep(App.P), LAY, App.engine); }
     catch (e) { console.error(e); r = { errors: [{ message: "Internal error: " + e.message }] }; }
     App.result = r;
     if (!r.errors.length) App.good = r;
@@ -73,11 +74,11 @@
       f.append(h("span", { class: "st bad", onclick: () => errs.classList.toggle("show") }, `✗ ${r.errors.length} problem${r.errors.length > 1 ? "s" : ""} — click to see`), errs);
       f.append(h("span", { class: "hint" }, App.good ? "preview and play use the last valid version" : ""));
     } else {
-      const s = r.stats, cbTot = LAY.bank - LAY.content.var;
-      const meter = (lbl, used, tot) => h("span", { class: "meter", title: `${used} / ${tot}` }, lbl, h("i", {}, h("b", { style: { width: Math.min(100, used / tot * 100) + "%" } })));
-      f.append(h("span", { class: "st ok" }, "✓ Ready to build"), h("span", {}, `ROM ${s.romKiB} KiB · ${s.nbanks} banks`),
-        meter("text", s.contentUsed, cbTot), meter("music", s.musicBytes, LAY.bank - LAY.music.notes),
-        h("span", { class: "long" }, `objects ${s.objects}/${LAY.limits.objects} · events ${s.events}/${LAY.limits.events} · messages ${s.messages}/${LAY.limits.messages}`));
+      const s = r.stats;
+      const meter = (lbl, used, tot, unit) => h("span", { class: "meter", title: `${used}${unit || ""} / ${tot}${unit || ""}` }, lbl, h("i", {}, h("b", { style: { width: Math.min(100, used / tot * 100) + "%" } })));
+      f.append(h("span", { class: "st ok" }, "✓ Ready to build"), h("span", {}, `ROM ${(s.romKiB / 1024).toFixed(2)} MiB`),
+        meter("ROM", s.romKiB, 4096, " KiB"), meter("script", s.script, 65535, " bytes"),
+        h("span", { class: "long" }, `objects ${s.objects}/${LAY.limits.objects} · events ${s.events}/${LAY.limits.events} · messages ${s.messages}/${LAY.limits.messages} · flags ${s.flags}/${LAY.limits.flags}`));
     }
   }
   App.goto = function (w) {
@@ -100,6 +101,7 @@
 
   // ------------------------------------------------------------------ palettes
   App.pals = () => (App.P.palettes && App.P.palettes.length) ? App.P.palettes : [{ id: "DEFAULT", colors: LAY.pal, shade: LAY.dark }];
+  App.msgW = () => (App.result && App.result.info) ? App.result.info.MSG_W : (App.good && App.good.info ? App.good.info.MSG_W : LAY.msg_w);
   App.palById = id => App.pals().find(p => p.id === id) || App.pals()[0];
   /* which palette this tab previews with: a level's own, a texture set's first level's, the title's, or the chosen one */
   App.tabPal = function () {
@@ -107,7 +109,8 @@
     if (App.tab === "levels" && P.levels[S.level]) return App.palById(P.levels[S.level].palette);
     if (App.tab === "themes" && P.themes[S.theme]) { const L = P.levels.find(l => l.theme === P.themes[S.theme].id); if (L && !S.viewPalSet) return App.palById(L.palette); }
     if (App.tab === "palettes") return App.pals()[Math.min(S.palette || 0, App.pals().length - 1)];
-    if (App.tab === "game") return (P.title && P.title.mode === "picture" && P.title.picture) ? { id: "(picture)", colors: P.title.picture.colors } : App.palById((P.title || {}).palette);
+    if (App.tab === "game") return App.palById((P.title || {}).palette);
+    if (App.tab === "font" || App.tab === "screens") return App.palById(P.hud_palette);
     return App.palById(S.viewPal) ;
   };
   App.applyPal = function () {
@@ -150,7 +153,7 @@
   };
   /* how a message wraps in the 2-line box (the game's print_line) */
   App.wrap = function (text, w) {
-    w = w || LAY.msg_w;
+    w = w || App.msgW();
     const lines = []; let s = text;
     while (s.length) {
       const seg = s.split("|", 1)[0]; let cut = seg.length;
@@ -162,7 +165,7 @@
   };
   App.fitPreview = function (el, text) {
     const L = App.wrap(text), bad = L.length > 2 || Array.from(text).some(c => !LAY.fontset.includes(c));
-    el.textContent = (L.length ? L : [""]).map(l => l.padEnd(LAY.msg_w, " ")).join("\n") + (bad ? "\n" + (L.length > 2 ? "⚠ too long for the 2-line box" : "⚠ letters A-Z, digits and ! ' + , - . / : > ? only") : "");
+    el.textContent = (L.length ? L : [""]).map(l => l.padEnd(App.msgW(), " ")).join("\n") + (bad ? "\n" + (L.length > 2 ? "⚠ too long for the 2-line box" : "⚠ letters A-Z, digits and ! ' + , - . / : > ? only") : "");
     el.classList.toggle("bad", bad);
   };
   App.kindSprite = function (id) {
@@ -213,10 +216,12 @@
     return h("div", { class: "list" }, items.map((it, i) => h("div", { class: "it" + (i === selIdx ? " on" : ""), onclick: () => onSel(i) }, row(it, i))),
       acts && acts.length ? h("div", { class: "acts" }, acts) : null);
   };
-  App.screen3d = function (canvas, idx) {
-    const ctx = canvas.getContext("2d"), id = ctx.createImageData(64, 48);
-    for (let i = 0; i < 64 * 48; i++) { const [r, g, b] = Pix.rgbOf(LAY, idx[i]); id.data[i * 4] = r; id.data[i * 4 + 1] = g; id.data[i * 4 + 2] = b; id.data[i * 4 + 3] = 255; }
-    canvas.width = 64; canvas.height = 48; ctx.putImageData(id, 0, 0);
+  /* a 128x96 view image in a palette's colours */
+  App.screen3d = function (canvas, idx, colors) { Render3D.toCanvas(canvas, idx, colors || App.tabPal().colors); };
+  /* the view from a cell of a compiled level (0 = rest pose) */
+  App.view3d = function (g, li, x, y, f, pose) {
+    if (!g || !App.poses) return null;
+    return Render3D.render(g, LAY, App.poses, x, y, f, pose || 0, li, { objects: Render3D.levelObjects(g, LAY, li) });
   };
 
   // ------------------------------------------------------------------ header actions
@@ -239,7 +244,7 @@
       if (dlCap === undefined) { try { dlCap = await window.claude.use("downloads"); } catch (e) { dlCap = null; } }
       if (dlCap) {
         let fname = name, body = new Blob([data], { type });
-        if (/\.sms$/.test(name)) { fname = name + ".zip"; body = zip1(name, data); }   // .sms is not an allowed download type here
+        if (/\.(bin|md|gen)$/.test(name)) { fname = name + ".zip"; body = zip1(name, data); }   // a ROM is not an allowed download type here
         try { await dlCap.save({ filename: fname, data: body }); toast("Saved " + fname); }
         catch (e) { if (e && e.code !== "declined") toast("Could not save: " + (e.message || e.code), "bad"); }
         return;
@@ -262,11 +267,27 @@
       document.body.append(bg);
     });
   };
-  App.fileName = () => (App.P.levels[0] ? "" : "") + (App.P.text.logo || ["GAME"]).join("_").toLowerCase().replace(/[^a-z0-9_]+/g, "") || "dungeon";
+  App.fileName = () => (App.P.text.logo || ["GAME"]).join("_").toLowerCase().replace(/[^a-z0-9_]+/g, "") || "dungeon";
   App.exportRom = () => {
     const r = App.compileNow();
     if (!r || r.errors.length) { toast("Fix the problems listed at the bottom first", "bad"); document.getElementById("errors") && document.getElementById("errors").classList.add("show"); return; }
-    download(r.rom, App.fileName() + ".sms", "application/octet-stream");
+    download(r.rom, App.fileName() + ".bin", "application/octet-stream");
+  };
+  /* a test ROM that starts at a given cell (the level preview's button) */
+  App.play = at => {
+    if (!App.engine) return;
+    const P = deep(App.P);
+    if (at) P.start = [at.level, at.x, at.y, at.f];
+    let r;
+    try { r = DCC.compile(P, LAY, App.engine); } catch (e) { r = { errors: [{ message: e.message }] }; }
+    if (r.errors.length) { toast(r.errors[0].message, "bad"); return; }
+    download(r.rom, App.fileName() + (at ? `_test_${at.level.toLowerCase()}_${at.x}_${at.y}` : "") + ".bin", "application/octet-stream");
+    App.romHelp();
+  };
+  App.romHelp = () => {
+    if (App.romHelpShown) return;
+    App.romHelpShown = true;
+    toast("Open the .bin in a Genesis / Mega Drive emulator (Genesis Plus GX, BlastEm, Kega Fusion…) or a flash cart");
   };
   App.saveProject = () => download(JSON.stringify(App.P, null, 1), App.fileName() + ".dungeon.json", "application/json");
   App.openProject = () => {
@@ -278,16 +299,17 @@
   };
   App.blankProject = () => {
     const P = deep(ENGINE.project), th = P.themes[0];
-    const map = Array.from({ length: 16 }, (_, y) => Array.from({ length: 16 }, (_, x) => (x === 0 || y === 0 || x === 15 || y === 15) ? th.walls[0].ch : th.open_as).join(""));
+    const map = Array.from({ length: 32 }, (_, y) => Array.from({ length: 32 }, (_, x) => (x === 0 || y === 0 || x === 31 || y === 31) ? th.walls[0].ch : th.open_as).join(""));
     P.levels = [{ id: "LEVEL1", name: "LEVEL 1", theme: th.id, palette: P.palettes[0].id, music: P.levels[0].music, map, events: [], objects: [], decor: [], shop: null }];
     P.start = ["LEVEL1", 1, 1, 2];
+    P.title.at = [2, 2];
     P.text.logo = ["MY", "DUNGEON"]; P.text.intro = "WELCOME, ADVENTURER"; P.text.ending = ["YOU WIN!", "THE DUNGEON IS CLEARED", "THANK YOU FOR PLAYING!"];
     return P;
   };
   function newMenu(btn) {
     const m = h("div", { class: "menu" },
       h("button", { onclick: () => { close(); App.load(deep(ENGINE.project), "Loaded the sample game"); } }, "Sample game: The Lost Crown"),
-      h("div", { class: "hint" }, "4 levels, 7 monsters, full quest"),
+      h("div", { class: "hint" }, "4 levels of 32x32, 7 monsters, 4 people, full quest"),
       h("button", { onclick: () => { close(); App.load(App.blankProject(), "New game: one empty level, with the sample art library"); App.tab = "levels"; App.render(); } }, "Empty game"),
       h("div", { class: "hint" }, "one empty level; keeps textures, monsters, items, sounds and music to build with"));
     const r = btn.getBoundingClientRect();
@@ -307,7 +329,7 @@
     const P = App.P;
     const counts = { levels: P.levels.length, themes: P.themes.length, monsters: P.monsters.length, npcs: (P.npcs || []).length, palettes: App.pals().length, props: P.props.length, decor: P.decor.length, sounds: P.sounds.length, music: P.songs.length };
     nav.textContent = "";
-    for (const [k, t] of TABS) nav.append(h("button", { class: App.tab === k ? "on" : "", onclick: () => { App.tab = k; PSGPreview.stop(); App.render(); main.scrollTop = 0; } }, t, counts[k] !== undefined ? h("span", { class: "cnt" }, counts[k]) : null));
+    for (const [k, t] of TABS) nav.append(h("button", { class: App.tab === k ? "on" : "", onclick: () => { App.tab = k; Snd.stop(); App.render(); main.scrollTop = 0; } }, t, counts[k] !== undefined ? h("span", { class: "cnt" }, counts[k]) : null));
     main.textContent = "";
     App.onCompiled = null;
     App.applyPal();
@@ -323,7 +345,7 @@
     [[0, 0, 16, 16, 10], [2, 3, 12, 10, 2], [4, 5, 8, 6, 0], [6, 7, 4, 2, 6], [2, 13, 12, 1, 5]].forEach(([x, y, w, hh, c]) => { lc.fillStyle = Pix.css(LAY, c); lc.fillRect(x, y, w, hh); });
     const app = h("div", { id: "app" },
       h("header", {},
-        h("div", { class: "brand" }, logo, h("span", {}, "SMS Dungeon Editor", h("small", {}, "  · Sega Master System"))),
+        h("div", { class: "brand" }, logo, h("span", {}, "Genesis Dungeon Editor", h("small", {}, "  · Sega Genesis / Mega Drive"))),
         h("button", { onclick: e => newMenu(e.currentTarget) }, "New ▾"),
         h("button", { onclick: App.openProject }, "Open…"),
         h("button", { onclick: App.saveProject, title: "Download the project as a .json file (it is also autosaved in this browser)" }, "Save project"),
@@ -337,8 +359,7 @@
             else if (App.tab === "game") App.commit(P => { P.title.palette = e.target.value; });
             else if (App.tab === "palettes") { App.sel.palette = App.pals().findIndex(p => p.id === e.target.value); App.render(); }
             else App.render(); } })),
-        h("button", { onclick: () => App.play() }, "▶ Play"),
-        h("button", { class: "primary", onclick: App.exportRom, title: "Build and download the .sms ROM" }, "Export ROM (.sms)")),
+        h("button", { class: "primary", onclick: () => { App.exportRom(); App.romHelp(); }, title: "Build and download the Genesis ROM (.bin)" }, "Export ROM (.bin)")),
       h("div", { id: "body" }, h("nav"), h("main")),
       h("footer", { id: "status" }));
     document.body.append(app);
@@ -355,22 +376,26 @@
     const P = App.P, PL = P.player;
     const pv = h("canvas", { class: "view3d", style: { maxWidth: "320px" } });
     const TI = P.title;
+    const at = TI.at || [9, 9];
     const drawLogo = () => {
       const g = App.good; if (!g) return;
-      const li = Math.max(0, P.levels.findIndex(l => l.id === P.start[0]));
-      if (!g.project.levels[li]) return;
-      const img = Render3D.render(g, LAY, g.rom, 9, 9, 1, 0, li);
+      const li = Math.max(0, g.project.levels.findIndex(l => l.id === g.project.start[0]));
+      const img = App.view3d(g, li, at[0], at[1], 1, 0);
+      if (!img) return;
       const runs = TI.mode === "image" && TI.image ? DCC.imageRuns(TI.image)
-        : DCC.logoOverlay(LAY, (P.text.logo || []).map((t, i, a) => [t, a.length === 2 ? [3, 20][i] : 12]), P.font.glyphs);
-      for (let k = 0; k + 3 < runs.length; k += 4) for (let n = 0; n < runs[k + 2]; n++) img[runs[k + 1] * 64 + runs[k] + n] = runs[k + 3];
-      App.screen3d(pv, img);
+        : DCC.logoOverlay((P.text.logo || []).map((t, i, a) => [t, a.length === 2 ? [3, 20][i] : 12]), P.font.glyphs);
+      for (let k = 0; k + 3 < runs.length; k += 4) for (let n = 0; n < runs[k + 2]; n++) {
+        const x = (runs[k] + n) * 2, y = runs[k + 1] * 2, c = runs[k + 3];
+        img[y * 128 + x] = img[y * 128 + x + 1] = img[(y + 1) * 128 + x] = img[(y + 1) * 128 + x + 1] = c;
+      }
+      App.screen3d(pv, img, App.palById(TI.palette).colors);
     };
     if (TI.mode !== "picture") { App.onCompiled = drawLogo; setTimeout(drawLogo); }
     const lvlOpts = P.levels.map(l => [l.id, `${l.id} — ${l.name}`]);
     const facing = [[0, "north"], [1, "east"], [2, "south"], [3, "west"]];
     const fit = (v, set) => App.text(v, set, { fit: true, w: "100%" });
     const startL = P.levels.find(l => l.id === P.start[0]);
-    const titleCellWall = startL && P.themes.find(t => t.id === startL.theme) && (() => { const T = P.themes.find(t => t.id === startL.theme); const ch = startL.map[9][9]; return !T.opens.some(o => o.ch === ch); })();
+    const titleCellWall = startL && P.themes.find(t => t.id === startL.theme) && (() => { const T = P.themes.find(t => t.id === startL.theme); const ch = (startL.map[at[1]] || "")[at[0]]; return !T.opens.some(o => o.ch === ch); })();
     return h("div", {},
       h("h2", {}, "Game"),
       h("div", { class: "split", style: { gridTemplateColumns: "minmax(320px, 1fr) minmax(300px, 1fr)" } },
@@ -387,7 +412,7 @@
           h("div", { class: "card" }, h("h3", {}, "Start"),
             h("div", { class: "form" },
               ...App.field("Level", App.sel_(P.start[0], lvlOpts, (P, v) => { P.start[0] = v; })),
-              ...App.field("Cell", h("div", { class: "row tight" }, "x", App.num(P.start[1], (P, v) => { P.start[1] = v; }, 1, 14), "y", App.num(P.start[2], (P, v) => { P.start[2] = v; }, 1, 14))),
+              ...App.field("Cell", h("div", { class: "row tight" }, "x", App.num(P.start[1], (P, v) => { P.start[1] = v; }, 1, 30), "y", App.num(P.start[2], (P, v) => { P.start[2] = v; }, 1, 30))),
               ...App.field("Facing", App.sel_(P.start[3], facing, (P, v) => { P.start[3] = v; }, { num: true }))),
             h("div", { class: "hint", style: { marginTop: "6px" } }, "Tip: in the level editor, select a cell and use “Start here”.")),
           h("div", { class: "card" }, h("h3", {}, "The hero"),
@@ -402,7 +427,7 @@
               const v = e.target.value.split(/[ ,]+/).filter(Boolean).map(Number).filter(n => !isNaN(n));
               if (v.length) App.commit(P => { P.player.next_xp = v; });
             } }),
-            h("div", { class: "hint" }, `max level ${PL.next_xp.length + 1} · up to ${LAY.limits.xp} steps`),
+            h("div", { class: "hint" }, `max level ${PL.next_xp.length + 1} · up to 40 steps`),
             h("h3", {}, "Spells"),
             h("table", { class: "grid" }, h("tr", {}, h("th", {}, ""), h("th", {}, "MP cost"), h("th", {}, "base"), h("th", {}, "+ per hero level")),
               ["heal", "fire"].map(k => h("tr", {}, h("td", {}, k === "heal" ? "HEAL (restores HP)" : "FIRE (damage, double vs fire-weak)"),
@@ -422,14 +447,18 @@
     build();
     let P = null;
     try { const s = localStorage.getItem(STORE); if (s) P = JSON.parse(s); } catch (e) { }
-    App.P = P && P.format === "sms-dungeon-project" ? P : deep(ENGINE.project);
-    if (!App.P.npcs) setTimeout(() => toast("NPCs are new: see the People tab. New ▸ Sample game loads the sample with its four NPCs."), 800);
+    try { ENGINE.project = JSON.parse(new TextDecoder().decode(await gunzip(ENGINE.projectGz))); }
+    catch (e) { toast("This browser can't unpack the editor (needs DecompressionStream)", "bad"); return; }
+    App.P = P && P.format === "md-dungeon-project" ? P : deep(ENGINE.project);
     App.migrate(App.P);
     App.fixSel();
     App.render();
     status();
-    try { App.template = await gunzip(ENGINE.template); }
-    catch (e) { toast("This browser can't unpack the engine (needs DecompressionStream)", "bad"); return; }
+    try {
+      const rom = await gunzip(ENGINE.template);
+      App.engine = { rom, end: LAY.engine_end };
+      App.poses = rom.subarray(LAY.poses_at, LAY.poses_at + LAY.npose * 0x8000);
+    } catch (e) { toast("This browser can't unpack the engine (needs DecompressionStream)", "bad"); return; }
     App.compileNow();
     App.render();
   };

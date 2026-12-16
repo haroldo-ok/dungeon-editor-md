@@ -1,21 +1,15 @@
-/* SMS Dungeon - a first-person grid dungeon crawler for the Sega Master System.
+/* Dungeon - a first-person grid dungeon crawler (Sega Genesis port of SMS Dungeon).
    Grid movement with smooth interpolated steps/turns, real-time texture mapped
    walls, floor and ceiling, sky wherever a cell has no ceiling, doors, keys,
    secret walls, an automap and monsters drawn as depth-tested billboards.
    Levels, monsters, items and events are data (tools/content.py -> gen.c):
    this file runs them - events are small scripts (run_event).             */
-#include <SMSlib.h>
+
 #include "engine.h"
 #include "core.h"
 #include "game.h"
 #include "music.h"
 
-SMS_EMBED_SEGA_ROM_HEADER(9999, 0);
-SMS_EMBED_SDSC_HEADER_AUTO_DATE(1, 1, "Claude", "SMS Dungeon", "First-person textured dungeon crawler");
-
-__sfr __at 0xBE VDP_DATA2;
-__sfr __at 0xBF VDP_CTRL2;
-__sfr __at 0x7F PSG_PORT;
 
 static const signed char DX[4] = { 0, 1, 0, -1 };
 static const signed char DY[4] = { -1, 0, 1, 0 };
@@ -25,17 +19,19 @@ static const signed char DY[4] = { -1, 0, 1, 0 };
 #define IDLE_TICK  100      /* VBlanks between monster moves while you wait  */
 
 /* ---- game state (globals so the test harness can read/poke them) ---------- */
-unsigned char dead, ai_off, map_open, battle_pending, in_battle, ending_pending;
+TESTHOOK unsigned char dead, ai_off, map_open, battle_pending, in_battle, ending_pending;
 unsigned char anim_len, anim_pos;
 unsigned char seq_cx[16], seq_cy[16], seq_f[16], seq_pose[16];
 unsigned char back_buf;
-unsigned int last_action;
-unsigned int moves, turns, bumps, uses, hits_taken, kills;
-unsigned int pad, prev_pad;
+unsigned short last_action;
+TESTHOOK unsigned short moves, turns, bumps, uses, hits_taken, kills;
+unsigned short pad, prev_pad;
 unsigned char b1_armed, b1_used;     /* button 1: tap = use, held + L/R = strafe */
-unsigned char game_ready;
+TESTHOOK unsigned char game_ready;
 unsigned char last_msg;              /* id of the last event message (tests)  */
 unsigned char rng;
+
+unsigned char obj_frame[MAX_OBJ];
 
 unsigned char rnd(void)
 {
@@ -45,67 +41,19 @@ unsigned char rnd(void)
 
 /* the HUD, screens and the minimap: hud.c */
 
-/* ---- sound ----------------------------------------------------------------
-   Effects come from sfx_tab (content bank): tone effects use PSG channel 0,
-   noise effects the noise channel, so they never cut the music (channels 1-2).
-   Each has a start volume, a length, a decay rate and (tone) a pitch sweep. */
-unsigned char sfx_timer, sfx_atten, sfx_decay, sfx_cnt, tone_timer, tone_atten, tone_decay, tone_cnt;
-signed char tone_sweep;
-unsigned int tone_per;
-
-/* PSG writes are di-guarded: the VBlank interrupt drives the music channels
-   and a latch/data pair must not be split by it */
-static void tone_period(void)
-{
-    __asm__("di");
-    PSG_PORT = 0x80 | (tone_per & 15);
-    PSG_PORT = (tone_per >> 4) & 0x3F;
-    __asm__("ei");
-}
-
-void sfx_play(unsigned char id)
-{
-    const unsigned char *s = sfx_tab + (id << 3);
-    if (s[0]) {                              /* noise                          */
-        __asm__("di");
-        PSG_PORT = 0xE0 | (s[1] & 7);
-        PSG_PORT = 0xF0 | s[3];
-        __asm__("ei");
-        sfx_atten = s[3]; sfx_timer = s[4]; sfx_decay = s[5]; sfx_cnt = 0;
-    } else {
-        tone_per = s[1] | (s[2] << 8);
-        tone_period();
-        PSG_PORT = 0x90 | s[3];
-        tone_atten = s[3]; tone_timer = s[4]; tone_decay = s[5]; tone_cnt = 0;
-        tone_sweep = (signed char)s[6];
-    }
-}
-
-void sfx_update(void)
-{
-    if (sfx_timer) {
-        sfx_timer--;
-        if (++sfx_cnt >= sfx_decay) { sfx_cnt = 0; if (sfx_atten < 15) sfx_atten++; }
-        PSG_PORT = 0xF0 | (sfx_timer ? sfx_atten : 15);
-    }
-    if (tone_timer) {
-        tone_timer--;
-        if (tone_sweep) { tone_per = (tone_per + tone_sweep) & 1023; tone_period(); }
-        if (++tone_cnt >= tone_decay) { tone_cnt = 0; if (tone_atten < 15) tone_atten++; }
-        PSG_PORT = 0x90 | (tone_timer ? tone_atten : 15);
-    }
-}
+/* ---- sound ---------------------------------------------------------------- */
+void sfx_update(void) { }               /* (PCM effects need no per-frame work) */
 
 /* ---- world queries -------------------------------------------------------- */
 static unsigned char cell(unsigned char x, unsigned char y)
 {
-    return map_ram[((y & 15) << 4) | (x & 15)];
+    return map_ram[MAP_IDX(x, y)];
 }
 
 /* open a wall / door for good: the live map plus the level's opened bits */
 void open_cell(unsigned char x, unsigned char y)
 {
-    unsigned char i = ((y & 15) << 4) | (x & 15);
+    unsigned short i = MAP_IDX(x, y);
     map_ram[i] = level_open[level];
     OPENED(level)[i >> 3] |= 1 << (i & 7);
 }
@@ -113,16 +61,13 @@ void open_cell(unsigned char x, unsigned char y)
 /* rebuild a level's live map: ROM map + whatever was opened since */
 static void load_level_map(unsigned char l)
 {
-    const unsigned char *src = (const unsigned char *)MAP_DATA + ((unsigned int)l << 8);
-    unsigned char i = 0, o = level_open[l], t = level_theme[l];
-    MAP_SLOT2(DATA_BANK);                    /* the maps live in the data bank   */
-    do {
+    const unsigned char *src = level_map[l];
+    unsigned short i;
+    unsigned char o = level_open[l];
+    for (i = 0; i < MAP_CELLS; i++)
         map_ram[i] = (OPENED(l)[i >> 3] & (1 << (i & 7))) ? o : src[i];
-    } while (++i);
-    minimap_tiles(t);                        /* recoloured per texture set      */
-    CONTENT_ON();
-    render_set_theme(t, l);
-    set_palette(level_pal[l]);               /* each level picks a palette      */
+    render_set_level(l);                     /* textures, cell kinds, palette   */
+    minimap_tiles(level_theme[l]);           /* recoloured per texture set      */
 }
 
 static void engage(unsigned char i);
@@ -131,7 +76,7 @@ static void engage(unsigned char i);
 static unsigned char monster_at(unsigned char x, unsigned char y)
 {
     unsigned char i;
-    for (i = OBJ_FIRST; i < OBJ_END; i++)
+    for (i = obj_start[level]; i < obj_start[level + 1]; i++)
         if (IS_MONSTER(obj_type[i]) && obj_x[i] == x && obj_y[i] == y)
             return i;
     return 0xFF;
@@ -141,7 +86,7 @@ static unsigned char monster_at(unsigned char x, unsigned char y)
 unsigned char obj_at(unsigned char x, unsigned char y, unsigned char type)
 {
     unsigned char i;
-    for (i = OBJ_FIRST; i < OBJ_END; i++)
+    for (i = obj_start[level]; i < obj_start[level + 1]; i++)
         if (obj_type[i] && obj_x[i] == x && obj_y[i] == y &&
             (!type || obj_type[i] == type))
             return i;
@@ -150,12 +95,14 @@ unsigned char obj_at(unsigned char x, unsigned char y, unsigned char type)
 
 void mark_visited(void)
 {
-    VISITED(level)[(py << 1) | (px >> 3)] |= 1 << (px & 7);
+    unsigned short i = MAP_IDX(px, py);
+    VISITED(level)[i >> 3] |= 1 << (i & 7);
 }
 
 static unsigned char is_visited(unsigned char l, unsigned char x, unsigned char y)
 {
-    return VISITED(l)[(y << 1) | (x >> 3)] & (1 << (x & 7));
+    unsigned short i = MAP_IDX(x, y);
+    return VISITED(l)[i >> 3] & (1 << (i & 7));
 }
 
 /* ---- rendering glue ------------------------------------------------------- */
@@ -163,7 +110,8 @@ static unsigned char is_visited(unsigned char l, unsigned char x, unsigned char 
 /* the decoration on x,y of this level (its kind), or 0 */
 static unsigned char decor_at(unsigned char x, unsigned char y)
 {
-    unsigned char i, c = (y << 4) | x;
+    unsigned char i;
+    unsigned short c = MAP_IDX(x, y);
     for (i = dec_start[level]; i < dec_start[level + 1]; i++)
         if (dec_cell[i] == c) return dec_kind[i];
     return 0;
@@ -179,43 +127,71 @@ static unsigned char ahead(signed char dx, signed char dy, unsigned char f)
     }
 }
 
-/* objects (monsters, props) within reach, then the scenery in front of the
-   camera - for a turn pose also what lies to the right - up to MAX_VIS */
+#define VIS_R 12                     /* the view distance (gen.py MAXD)       */
+#define VIS_NEAR 6
+
+/* objects (monsters, props) on this level, then the scenery in front of
+   the camera - for a turn pose also what lies to the right - up to MAX_VIS.
+   One pass: things within VIS_NEAR cells go straight in, farther ones (out
+   to VIS_R) wait in a queue and fill whatever room is left, so a crowded
+   level never pushes a close monster out for a distant one. */
 static void build_visible(unsigned char cx, unsigned char cy)
 {
-    unsigned char i, t;
+    unsigned char i, t, nq = 0;
+    unsigned char qx[MAX_VIS], qy[MAX_VIS], qt[MAX_VIS], qf[MAX_VIS];
     vis_n = 0;
     vis_direct = 0;
-    for (i = OBJ_FIRST; i < OBJ_END && vis_n < MAX_VIS; i++) {
+#define VIS_ADD(X, Y, T, F, D)                                                   \
+    do {                                                                         \
+        if ((D) <= VIS_NEAR) {                                                   \
+            if (vis_n < MAX_VIS) {                                               \
+                vis_x[vis_n] = (X); vis_y[vis_n] = (Y);                          \
+                vis_type[vis_n] = (T); vis_frame[vis_n] = (F); vis_n++;          \
+            }                                                                    \
+        } else if (nq < MAX_VIS) {                                               \
+            qx[nq] = (X); qy[nq] = (Y); qt[nq] = (T); qf[nq] = (F); nq++;        \
+        }                                                                        \
+    } while (0)
+    for (i = obj_start[level]; i < obj_start[level + 1]; i++) {
         signed char dx, dy;
+        unsigned char d;
         t = obj_type[i];
         if (!t) continue;
-        dx = obj_x[i] - cx; dy = obj_y[i] - cy;
-        if (dx < -12 || dx > 12 || dy < -12 || dy > 12) continue;
-        vis_x[vis_n] = obj_x[i];
-        vis_y[vis_n] = obj_y[i];
-        vis_type[vis_n] = kind_cls[t];        /* scale class + sprite frame: gen.c */
-        vis_frame[vis_n] = kind_frame[t] + obj_frame[i];
-        vis_n++;
+        dx = obj_x[i] - cx; if (dx < 0) dx = -dx;
+        dy = obj_y[i] - cy; if (dy < 0) dy = -dy;
+        d = dx > dy ? dx : dy;
+        if (d > VIS_R) continue;
+        VIS_ADD(obj_x[i], obj_y[i], kind_cls[t], kind_frame[t] + obj_frame[i], d);   /* scale class + frame: gen.c */
     }
-    for (i = dec_start[level]; i < dec_start[level + 1] && vis_n < MAX_VIS; i++) {
-        unsigned char c = dec_cell[i], x = c & 15, y = c >> 4;
+    for (i = dec_start[level]; i < dec_start[level + 1]; i++) {
+        unsigned short c = dec_cell[i];
+        unsigned char x = c & (MAP_W - 1), y = c >> MAP_SHIFT, d, ax, ay;
         signed char dx = x - cx, dy = y - cy;
+        ax = dx < 0 ? -dx : dx;
+        ay = dy < 0 ? -dy : dy;
+        d = ax > ay ? ax : ay;
+        if (d > VIS_R) continue;
         if (!ahead(dx, dy, r_f) && !(r_pose >= 11 && ahead(dx, dy, r_f + 1))) continue;
         t = dec_kind[i];
-        vis_x[vis_n] = x;
-        vis_y[vis_n] = y;
-        vis_type[vis_n] = kind_cls[t];
-        vis_frame[vis_n] = kind_frame[t];
-        vis_n++;
+        VIS_ADD(x, y, kind_cls[t], kind_frame[t], d);
+    }
+#undef VIS_ADD
+    for (i = 0; i < nq && vis_n < MAX_VIS; i++) {
+        vis_x[vis_n] = qx[i]; vis_y[vis_n] = qy[i];
+        vis_type[vis_n] = qt[i]; vis_frame[vis_n] = qf[i]; vis_n++;
     }
 }
 
 void present(unsigned char cx, unsigned char cy, unsigned char f, unsigned char pose)
 {
+#ifdef PROFILE
+    { void prof_wait_begin(void), prof_wait_end(void); prof_wait_begin(); while (flip_pending) ; prof_wait_end(); }
+#endif
     while (flip_pending) ;           /* back buffer still on screen?          */
     r_buf = back_buf;
-    render_upload();
+    pend_src = fb_idx;               /* the VInt DMAs this RAM buffer ...     */
+    fb_idx ^= 1;                     /* ... while we draw the next one here   */
+    fb_cur = view_buf[fb_idx];
     pend_buf = back_buf; pend_cx = cx; pend_cy = cy; pend_f = f; pend_pose = pose;
     flip_pending = 1;
     back_buf ^= 1;
@@ -230,40 +206,71 @@ void render_and_flip(unsigned char cx, unsigned char cy, unsigned char f, unsign
 }
 
 /* ---- automap: drawn straight into the view framebuffer ---------------------- */
+static void fb_px1(unsigned char x, unsigned char y, unsigned char c)    /* 128x96 */
+{
+    FB_COL(x)[4 * y] = c * 0x11;
+}
+
+/* the logos are laid out on the SMS's 64x48 grid: one SMS pixel is 2x2 of ours */
 static void fb_px(unsigned char x, unsigned char y, unsigned char c)
 {
-    unsigned char *p = (unsigned char *)(((unsigned int)(FB_PAGE + (x >> 2)) << 8) |
-                                         (((x >> 1) & 1) << 7) | (x & 1)) + 2 * y;
-    *p = (x & 1) ? c : (c << 4);
+    unsigned char *p = FB_COL(x << 1) + 8 * y;
+    c *= 0x11;
+    p[0] = p[1] = p[4] = p[5] = c;
 }
 
 static unsigned char map_colour(unsigned char m)    /* per texture set, from gen.c */
 {
-    return theme_mapcol[((unsigned int)level_theme[level] << 5) + (m & 31)];
+    return theme_mapcol[((unsigned short)level_theme[level] << 5) + (m & 31)];
+}
+
+/* The automap fills the view: 4x4 pixels per cell (8x8 on screen), all 32
+   columns and the 24 rows around you. */
+#define AM_ROWS 24
+static unsigned char am_top(void)
+{
+    signed char t = (signed char)py - AM_ROWS / 2;
+    if (t < 0) t = 0;
+    if (t > MAP_W - AM_ROWS) t = MAP_W - AM_ROWS;
+    return (unsigned char)t;
+}
+
+static void am_cell(unsigned char x, unsigned char r, unsigned char c)
+{
+    unsigned char i;
+    unsigned char j;
+    for (i = 0; i < 4; i++)
+        for (j = 0; j < 4; j++) fb_px1(x * 4 + i, r * 4 + j, c);
 }
 
 static void draw_automap(void)
 {
-    unsigned char x, y, i, j;
+    unsigned char x, y, r, top = am_top();
     for (x = 0; x < 64; x++)
         for (y = 0; y < 48; y++) fb_px(x, y, 0);
-    for (y = 0; y < 16; y++)
-        for (x = 0; x < 16; x++) {
-            unsigned char known = is_visited(level, x, y), c;
+    for (r = 0; r < AM_ROWS; r++)
+        for (x = 0; x < MAP_W; x++) {
+            unsigned char known, c;
+            y = top + r;
+            known = is_visited(level, x, y);
             if (!known) {            /* walls next to a visited cell are known too */
-                if ((x > 0 && is_visited(level, x - 1, y)) || (x < 15 && is_visited(level, x + 1, y)) ||
-                    (y > 0 && is_visited(level, x, y - 1)) || (y < 15 && is_visited(level, x, y + 1)))
+                if ((x > 0 && is_visited(level, x - 1, y)) || (x < MAP_W - 1 && is_visited(level, x + 1, y)) ||
+                    (y > 0 && is_visited(level, x, y - 1)) || (y < MAP_W - 1 && is_visited(level, x, y + 1)))
                     known = cell(x, y) >= 16;
             }
             if (!known) continue;
             c = map_colour(cell(x, y));
-            for (j = 0; j < 3; j++)
-                for (i = 0; i < 3; i++) fb_px(8 + x * 3 + i, y * 3 + j, c);
+            am_cell(x, r, c);
         }
-    /* player: white block with a red dot on the side it faces */
-    for (j = 0; j < 3; j++)
-        for (i = 0; i < 3; i++) fb_px(8 + px * 3 + i, py * 3 + j, 3);
-    fb_px(8 + px * 3 + 1 + DX[pf], py * 3 + 1 + DY[pf], 4);
+    /* player: white block with a red mark on the side it faces */
+    r = py - top;
+    am_cell(px, r, 3);
+    switch (pf) {
+    case 0: fb_px1(px * 4 + 1, r * 4, 4); fb_px1(px * 4 + 2, r * 4, 4); break;
+    case 1: fb_px1(px * 4 + 3, r * 4 + 1, 4); fb_px1(px * 4 + 3, r * 4 + 2, 4); break;
+    case 2: fb_px1(px * 4 + 1, r * 4 + 3, 4); fb_px1(px * 4 + 2, r * 4 + 3, 4); break;
+    default: fb_px1(px * 4, r * 4 + 1, 4); fb_px1(px * 4, r * 4 + 2, 4); break;
+    }
     present(px, py, pf, 0xFF);
 }
 
@@ -279,23 +286,20 @@ void open_automap(void)
 /* ---- title & ending ----------------------------------------------------------
    Both draw a 3D view, then stamp a logo (runs of x, y, length, colour from
    the data bank, mapped into slot 2 - free between render and upload).     */
-#define TITLE_SKIP (*(volatile unsigned int *)0xDAF0)  /* test hook: 0x5A17 skips the title */
-unsigned char in_title, ending_seen, in_ending;
+#define TITLE_SKIP title_skip  /* test hook: 0x5A17 skips the title (md.c) */
+TESTHOOK unsigned char in_title, ending_seen, in_ending;
 unsigned char dbg_level = 0xFF;      /* test hook: poke a level number to jump there */
 
-static void stamp(unsigned int rle_addr)
+static void stamp(const unsigned char *r)
 {
-    const unsigned char *r = (const unsigned char *)rle_addr;
-    MAP_SLOT2(TITLE_BANK);                   /* logo and THE END runs           */
     while (r[0] != 0xFF) {
         unsigned char x = r[0], n = r[2];
         while (n--) fb_px(x++, r[1], r[3]);
         r += 4;
     }
-    CONTENT_ON();
 }
 
-static void render_stamped(unsigned char cx, unsigned char cy, unsigned char f, unsigned char pose, unsigned int rle)
+static void render_stamped(unsigned char cx, unsigned char cy, unsigned char f, unsigned char pose, const unsigned char *rle)
 {
     r_cx = cx; r_cy = cy; r_f = f; r_pose = pose;
     build_visible(cx, cy);
@@ -312,25 +316,21 @@ static void title_screen(void)
     if (TITLE_SKIP == 0x5A17) return;
     in_title = 1;
     music_play(MUS_TITLE);
-    if (TITLE_MODE) {                        /* a full-screen picture           */
-        show_title_picture();
-        poll_presses();
-        do { SMS_waitForVBlank(); sfx_update(); } while (!(poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)));
-        SMS_displayOff();
-        set_palette(level_pal[level]);
-        draw_static_hud();                   /* clear the picture, explore screen back */
-        SMS_displayOn();
-    } else {                                 /* a logo (text or image) over a slow turn */
-        set_palette(TITLE_PAL);
-        draw_screen(S_TITLE);
-        poll_presses();
+    draw_screen(S_TITLE);
+    md_view_palette(TITLE_PAL);
+    poll_presses();
+    if (TITLE_MODE == 1) {                   /* a full-screen picture            */
+        md_title_picture();
+        present(0, 0, 0, 0xFE);
+        while (!(poll_presses() & (KEY_OK | PORT_A_KEY_2))) { wait_vblank(); sfx_update(); }
+    } else {                                 /* a logo over a slow turn          */
         for (;;) {
-            render_stamped(9, 9, f, ROT[k], LOGO_RLE);
+            render_stamped(TITLE_X, TITLE_Y, f, ROT[k], logo_rle);
             if (++k == 6) { k = 0; f = (f + 1) & 3; }
-            if (poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)) break;
+            if (poll_presses() & (KEY_OK | PORT_A_KEY_2)) break;
         }
-        set_palette(level_pal[level]);
     }
+    md_view_palette(level_pal[level]);
     in_title = 0;
     SFX_PICKUP();
 }
@@ -360,9 +360,9 @@ static void ending_say(const char *s)
     message(s);
     poll_presses();
     while (n--) {
-        SMS_waitForVBlank();
+        wait_vblank();
         sfx_update();
-        if (poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2)) break;
+        if (poll_presses() & (KEY_OK | PORT_A_KEY_2)) break;
     }
 }
 
@@ -379,10 +379,10 @@ static void ending(void)
     if (fld(F_G)) print_num(fx, fy, gold, 4);
     if (fld(F_T)) print_num(fx, fy, moves, 5);
     ending_say(text_ending[2]);
-    render_stamped(px, py, (pf + 2) & 3, 0, THE_END_RLE);   /* look back into the hall */
-    message("PRESS 1 TO RETURN|TO THE TITLE");
+    render_stamped(px, py, (pf + 2) & 3, 0, end_rle);   /* look back into the hall */
+    message("PRESS B TO RETURN|TO THE TITLE");
     poll_presses();
-    while (!(poll_presses() & PORT_A_KEY_1)) { SMS_waitForVBlank(); sfx_update(); }
+    while (!(poll_presses() & KEY_OK)) { wait_vblank(); sfx_update(); }
     ending_seen = 1;
     in_ending = 0;
     start_menu();
@@ -514,7 +514,7 @@ static void start_move(signed char dx, signed char dy, unsigned char base_first,
     if (m >= 16) {
         bumps++;
         SFX_BUMP();
-        if (m == M_DOOR) message("A HEAVY DOOR. PRESS 1|TO OPEN IT");
+        if (m == M_DOOR) message("A HEAVY DOOR. PRESS B|TO OPEN IT");
         else if (m == M_LOCKED) message("THIS DOOR IS LOCKED");
         if (kind == 0 && base_first) {       /* forward bump: nudge and back   */
             push(px, py, pf, sq[0]);
@@ -590,7 +590,7 @@ static unsigned char monsters_turn(void)
 {
     unsigned char i, changed = 0;
     if (ai_off || dead || battle_pending != 0xFF) return 0;
-    for (i = OBJ_FIRST; i < OBJ_END; i++) {
+    for (i = obj_start[level]; i < obj_start[level + 1]; i++) {
         signed char dx, dy;
         unsigned char adx, ady, nx, ny;
         if (!IS_MONSTER(obj_type[i])) continue;
@@ -668,19 +668,20 @@ static void use_ahead(void)
 /* ---- game setup ------------------------------------------------------------ */
 static void new_game(void)
 {
-    unsigned int j;
+    unsigned short j;
     unsigned char i;
     for (j = 0; j < LVLSTATE_LEN; j++) LVLSTATE[j] = 0;     /* nothing seen or opened */
-    for (i = 0; i < MAX_OBJ; i++) {           /* unused slots get type 0     */
-        const unsigned char *o = obj_init + (i << 2);
-        obj_type[i] = i < obj_start[NLEVELS] ? o[0] : 0;
-        obj_x[i] = o[1];
-        obj_y[i] = o[2];
-        obj_n[i] = o[3];
+    for (i = 0; i < MAX_OBJ; i++) {           /* unused slots get kind 0         */
+        const unsigned char *o = obj_init + ((unsigned short)i << 2);
+        unsigned char used = i < obj_start[NLEVELS];
+        obj_type[i] = used ? o[0] : 0;
+        obj_x[i] = used ? o[1] : 0;
+        obj_y[i] = used ? o[2] : 0;
+        obj_n[i] = used ? o[3] : 0;
         obj_frame[i] = 0;
         obj_stun[i] = 0;
     }
-    for (i = 0; i < 16; i++) ev_done[i] = 0;
+    for (i = 0; i < sizeof(ev_done); i++) ev_done[i] = 0;
     for (i = 0; i < 4; i++) quest_flags[i] = 0;
     level = START_L;
     load_level_map(level);
@@ -694,27 +695,15 @@ static void new_game(void)
     redraw();
 }
 
-void main(void)
+void game_main(void)
 {
-    sram_on = 0;
-    CONTENT_ON();                    /* the content tables live in slot 2      */
-    SMS_displayOff();
     flip_pending = 0;
     frame_count = 0; last_flip = 0; last_action = 0;
     frames_rendered = 0;
-    SMS_setFrameInterruptHandler(frame_isr);
-    set_palette(0);
-    SMS_setBackdropColor(10);
-    SMS_VRAMmemset(0, 0, 384 * 32);
-    load_hud_tiles();
-    SMS_initSprites();
-    SMS_finalizeSprites();
-    SMS_copySpritestoSAT();
-    PSG_PORT = 0x9F; PSG_PORT = 0xBF; PSG_PORT = 0xDF; PSG_PORT = 0xFF;
+    md_init();                       /* VDP, palette, HUD tiles, VInt (md.c)  */
 
     back_buf = 0;
     moves = turns = bumps = uses = hits_taken = kills = 0;
-    sfx_timer = tone_timer = 0;
     last_frame_vblanks = 0;
     quick_mode = 0; ai_off = 0; last_msg = 0xFF; battle_pending = 0xFF;
     pad = prev_pad = 0;
@@ -722,21 +711,19 @@ void main(void)
     b1_armed = b1_used = 0;
     rng = 0x5A;
 
-    SMS_useFirstHalfTilesforSprites(0);  /* sprite tiles 256+: the HUD tiles   */
     draw_static_hud();
     saves_made = loads_made = 0;
     in_title = ending_seen = in_ending = 0;
-    SMS_displayOn();
     start_menu();
     game_ready = 1;
 
     for (;;) {
-        unsigned int pressed, seen;
-        pad = SMS_getKeysStatus();
-        __asm__("di");
+        unsigned short pressed, seen;
+        pad = pad_status();
+        ints_off();
         pressed = pad_edges | (pad & ~prev_pad);
         pad_edges = 0;
-        __asm__("ei");
+        ints_on();
         seen = pad | pressed;            /* held now, or tapped meanwhile      */
         rng += (unsigned char)pad;   /* stir the RNG with player timing      */
 
@@ -749,7 +736,7 @@ void main(void)
         if (anim_pos >= anim_len) minimap_update();   /* redraws only when you moved */
         if (anim_pos >= anim_len && ending_pending && !dead) {
             ending();
-            prev_pad = pad = SMS_getKeysStatus();
+            prev_pad = pad = pad_status();
             continue;
         }
         if (anim_pos >= anim_len && battle_pending != 0xFF && !dead) {
@@ -758,18 +745,19 @@ void main(void)
             battle(b);                       /* blocking; draws its own screens */
             if (!dead) { draw_explore_hud(); redraw(); }
             last_action = frame_count;
-            prev_pad = pad = SMS_getKeysStatus();
+            prev_pad = pad = pad_status();
             continue;
         }
         if (anim_pos >= anim_len) {
             if (dead) {
-                if (pressed & PORT_A_KEY_1) {
+                if (pressed & KEY_OK) {
                     if (load_game()) message("YOU AWAKEN WHERE YOU|LAST SAVED...");
                     else new_game();
                 }
             } else if (map_open) {
-                if (pressed & (PORT_A_KEY_2 | PORT_A_KEY_1)) {
+                if (pressed & (PORT_A_KEY_2 | KEY_OK)) {
                     map_open = 0;
+                    clear_message();
                     redraw();
                 } else if (pressed & (PORT_A_KEY_LEFT | PORT_A_KEY_RIGHT)) {
                     quick_mode ^= 1;
@@ -778,13 +766,17 @@ void main(void)
                     if (hp == maxhp && items[0]) message("YOU ARE ALREADY HEALTHY");
                     else if (use_item(0)) message(cons_use[0]);
                 }
-            } else if (pressed & PORT_A_KEY_2) {
+            } else if (pressed & (PORT_A_KEY_2 | KEY_START)) {
                 pause_menu();                /* blocking; may open the map      */
                 poll_presses();
-                prev_pad = pad = SMS_getKeysStatus();
+                prev_pad = pad = pad_status();
                 continue;
             } else {
                 unsigned char r = (pf + 1) & 3;
+                if (pressed & KEY_MODE) {    /* Y: step mode (6-button pads)   */
+                    quick_mode ^= 1;
+                    message(quick_mode ? "STEP MODE: QUICK" : "STEP MODE: SMOOTH");
+                }
                 if (pressed & PORT_A_KEY_1) { b1_armed = 1; b1_used = 0; }
                 if (pad & PORT_A_KEY_1) {
                     if (seen & PORT_A_KEY_RIGHT) { b1_used = 1; start_move(DX[r], DY[r], 1, 1); }
@@ -799,7 +791,11 @@ void main(void)
                         }
                     }
                     last_action = frame_count;
-                } else if (seen & PORT_A_KEY_UP)
+                } else if (seen & KEY_SRIGHT)    /* X / Z: strafe (6-button)  */
+                    start_move(DX[r], DY[r], 1, 1);
+                else if (seen & KEY_SLEFT)
+                    start_move(-DX[r], -DY[r], 0, 1);
+                else if (seen & PORT_A_KEY_UP)
                     start_move(DX[pf], DY[pf], 1, 0);
                 else if (seen & PORT_A_KEY_DOWN)
                     start_move(-DX[pf], -DY[pf], 0, 0);
@@ -807,7 +803,7 @@ void main(void)
                     start_turn(1);
                 else if (seen & PORT_A_KEY_LEFT)
                     start_turn(0);
-                else if ((unsigned int)(frame_count - last_action) > IDLE_TICK) {
+                else if ((unsigned short)(frame_count - last_action) > IDLE_TICK) {
                     last_action = frame_count;     /* monsters act while you wait */
                     calm_monsters();
                     if (monsters_turn()) redraw();
@@ -830,7 +826,7 @@ void main(void)
                 }
             }
         } else {
-            SMS_waitForVBlank();
+            wait_vblank();
         }
         sfx_update();
     }

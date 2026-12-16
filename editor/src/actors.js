@@ -1,13 +1,13 @@
-/* Monsters, props and scenery: stats, texts, size class and 32x32 sprites. */
+/* Monsters, props and scenery: stats, texts, size class and 64x64 sprites. */
 (function () {
   "use strict";
   const App = window.App, LAY = App.LAY;
   const SIZE_DOC = { standing: "standing (man-sized)", small: "small (on the floor)", flying: "flying (at eye level)", low: "low (wide, on the floor)", huge: "huge (fills the corridor)" };
-  const emptySprite = () => Array.from({ length: 32 }, () => ".".repeat(32));
+  const emptySprite = () => Array.from({ length: 64 }, () => ".".repeat(64));
 
   function spriteThumb(rows, size) {
     const k = h("canvas", { width: 32, height: 32, style: { width: (size || 28) + "px", height: (size || 28) + "px" } });
-    k.getContext("2d").drawImage(App.texCanvas(rows), 0, 0);
+    k.getContext("2d").drawImage(App.texCanvas(rows), 0, 0, 32, 32);
     return k;
   }
   function listActs(arrName, idx, selKey, make, maxN) {
@@ -29,7 +29,7 @@
       App.commit(P => { App.renameRefs(P, "kind", it.id, v); P[arrName][idx].id = v; });
     } }), "used in the editor only");
   }
-  const sizeSel = (val, set) => App.sel_(val, LAY.sizes.map(s => [s, SIZE_DOC[s] || s]), set);
+  const sizeSel = (val, set) => App.sel_(val, App.P.sizes.map(s => s.id).map(s => [s, SIZE_DOC[s] || s]), set);
 
   App.tabs.monsters = function () {
     const P = App.P, mi = Math.min(App.sel.monster, P.monsters.length - 1), M = P.monsters[mi];
@@ -40,9 +40,9 @@
     if (!M) return h("div", {}, h("h2", {}, "Monsters"), list);
     const up = fn => (P, v) => fn(P.monsters[mi], v);
     const fr = App.sel.mframe || 0;
-    const ed = Pix.editor({ LAY, rows: M.sprite[fr], transparent: true, scale: 12, preview: "sprite", name: M.id + (fr ? "_attack" : "_idle"),
+    const ed = Pix.editor({ LAY, rows: M.sprite[fr], transparent: true, scale: 7, preview: "sprite", name: M.id + (fr ? "_attack" : "_idle"),
       onCommit: rows => App.commit(P => { P.monsters[mi].sprite[fr] = rows; }) });
-    const fl = h("canvas", { width: 32, height: 32, style: { width: "64px", height: "64px", imageRendering: "pixelated", background: "#4a5466", borderRadius: "4px" } });
+    const fl = h("canvas", { width: 64, height: 64, style: { width: "64px", height: "64px", imageRendering: "pixelated", background: "#4a5466", borderRadius: "4px" } });
     Pix.paint(fl.getContext("2d"), LAY, M.sprite[0], 1, 0, 0, { flash: true });
     const sp = M.spell;
     const battle = [`${M.group} 3 ${M.plural}!`, `A ${M.name} APPEARS!`, `THE ${M.name} HITS YOU|FOR 12 DAMAGE`, `YOU HIT THE ${M.name} FOR 15!`, `THE ${M.name}${M.death}`, ...(sp ? [`THE ${M.name} ${sp.text} 12 DAMAGE!`] : [])];
@@ -91,7 +91,7 @@
       o => [spriteThumb(o.sprite), h("div", { class: "nm" }, o.id, h("div", { class: "sub" }, [o.blocks ? "solid" : "walk-through", o.shop ? "shop" : ""].filter(Boolean).join(" · ")))]);
     if (!O) return h("div", {}, h("h2", {}, title), list);
     const up = fn => (P, v) => fn(P[arrName][pi], v);
-    const ed = Pix.editor({ LAY, rows: O.sprite, transparent: true, scale: 12, preview: "sprite", name: O.id, onCommit: rows => App.commit(P => { P[arrName][pi].sprite = rows; }) });
+    const ed = Pix.editor({ LAY, rows: O.sprite, transparent: true, scale: 7, preview: "sprite", name: O.id, onCommit: rows => App.commit(P => { P[arrName][pi].sprite = rows; }) });
     return h("div", {},
       h("h2", {}, title),
       h("div", { class: "split" },
@@ -105,7 +105,7 @@
               ...idField(arrName, pi),
               ...App.field("Size", sizeSel(O.size, up((o, v) => { o.size = v; }))),
               h("label", {}, "Behaviour"), h("div", { class: "row" }, App.check(O.blocks, up((o, v) => { o.blocks = v; }), "solid (blocks you and monsters)"),
-                !isDecor ? App.check(O.shop, up((o, v) => { o.shop = v; if (v) o.blocks = true; }), "merchant (press 1 to trade)") : null),
+                !isDecor ? App.check(O.shop, up((o, v) => { o.shop = v; if (v) o.blocks = true; }), "merchant (press B to trade)") : null),
               ...App.field("Bump message", h("div", {}, App.check(!!O.bump, up((o, v) => { o.bump = v ? "A STRANGE THING" : null; }), "show a message when you walk into it"),
                 O.bump ? App.text(O.bump, up((o, v) => { o.bump = v; }), { fit: true }) : null)))))));
   }

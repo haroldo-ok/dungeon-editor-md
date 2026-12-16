@@ -1,15 +1,15 @@
-/* SMS Dungeon - the script interpreter (ROM bank 0).
+/* Genesis Dungeon - the script interpreter (from SMS Dungeon's script.c).
 
    Events and NPC talk are both scripts: bytecode compiled from the action
    lists in tools/content.py (compile_acts in gen.py), opcodes OP_* in gen.h.
-   Branches (IF, ASK) are absolute jumps inside ev_script.  Scripts, NPC
-   talk offsets and their text all live in the content bank (slot 2).    */
-#include <SMSlib.h>
+   Branches (IF, ASK) are absolute jumps inside ev_script, little-endian
+   16-bit offsets read a byte at a time (the 68000 can't load words from odd
+   addresses).  */
 #include "engine.h"
 #include "core.h"
 #include "game.h"
 
-#define AT(p) (ev_script + ((p)[0] | ((unsigned int)(p)[1] << 8)))
+#define AT(p) (ev_script + le16(p))     /* (le16: never one word load at an odd address) */
 
 static void give(unsigned char *v, unsigned char n)
 {
@@ -18,14 +18,15 @@ static void give(unsigned char *v, unsigned char n)
 
 static unsigned char talked;         /* dialogue used the menu rows: redraw the HUD */
 
-/* a line of dialogue: wait for button 1 (or 2) */
+/* a line of dialogue: wait for B (or C) */
 static void talk_say(unsigned char m)
 {
     message_id(m);
     clear_menu();
-    if (fld(F_W)) print(fx, fy, "1 NEXT");
+    if (fld(F_U)) panel_row(fy);     /* one bar: message, (menu row), hint */
+    if (fld(F_W)) { panel_row(fy); print(fx, fy, "B NEXT"); }
     poll_presses();
-    while (!(poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2))) { SMS_waitForVBlank(); sfx_update(); }
+    while (!(poll_presses() & (KEY_OK | PORT_A_KEY_2))) { wait_vblank(); sfx_update(); }
     talked = 1;
 }
 
@@ -42,7 +43,7 @@ static unsigned char talk_ask(unsigned char m)
 
 /* run the script at ev_script + code; ex, ey = the cell it belongs to
    (an event's cell, or where the NPC stands: TAKE removes what is there) */
-void run_script(unsigned int code, unsigned char ex, unsigned char ey)
+void run_script(unsigned short code, unsigned char ex, unsigned char ey)
 {
     const unsigned char *p = ev_script + code;
     unsigned char k, have, need_redraw = 0, need_inv = 0;
@@ -55,7 +56,7 @@ void run_script(unsigned int code, unsigned char ex, unsigned char ey)
             break;
         case OP_ITEM:   give(&items[p[0]], p[1]); p += 2; need_inv = 1; break;
         case OP_KEYS:   give(&nkeys, *p++); need_inv = 1; break;
-        case OP_GOLD:   gold += p[0] | ((unsigned int)p[1] << 8); p += 2; need_inv = 1; break;
+        case OP_GOLD:   gold += le16(p); p += 2; need_inv = 1; break;
         case OP_HEAL:   hp = maxhp; mp = maxmp; draw_status(); break;
         case OP_TELE:
             px = p[0]; py = p[1]; pf = p[2]; p += 3;
@@ -86,12 +87,12 @@ void run_script(unsigned int code, unsigned char ex, unsigned char ey)
             p = have >= p[1] ? p + 4 : AT(p + 2);
             break;
         case OP_IFGOLD:
-            p = gold >= (p[0] | ((unsigned int)p[1] << 8)) ? p + 4 : AT(p + 2);
+            p = gold >= le16(p) ? p + 4 : AT(p + 2);
             break;
         case OP_SET:    quest_flags[*p >> 3] |= 1 << (*p & 7); p++; break;
         case OP_CLEAR:  quest_flags[*p >> 3] &= ~(1 << (*p & 7)); p++; break;
         case OP_PAY: {
-            unsigned int c = p[0] | ((unsigned int)p[1] << 8);
+            unsigned short c = le16(p);
             gold = gold > c ? gold - c : 0;
             p += 2; need_inv = 1;
             break;

@@ -1,14 +1,12 @@
 /* Out-of-battle menus: equipment, items, the merchant (shop + inn), the
    status screen, the pause menu and the battery save.  Bank 0.
 
-   Battery save: cartridge RAM is paged into slot 2 (0x8000) by setting bit 3
-   of the mapper control register 0xFFFC.  Slot 2 normally holds the pose
-   bank, so the save code runs only between frames and nothing it needs lives
-   in slot 2.  The saved block is the level state (0xDB00: visited + opened
+   Battery save: the cartridge's battery RAM (odd bytes from 0x200001, via
+   SGDK's SRAM_*).  The saved block is the level state (visited + opened
    bitmaps, so a map is rebuilt from ROM) followed by the state block
-   (state.c, state_begin..state_end) - no pointers, only ids and counters, so
+   (state.c's field list) - no pointers, only ids and counters, so
    saves survive rebuilds that keep state.c's layout.                        */
-#include <SMSlib.h>
+
 #include "engine.h"
 #include "core.h"
 #include "game.h"
@@ -22,7 +20,7 @@ unsigned char eff_def(void) { return pdef + armor_def[armor < NARMORS ? armor : 
 static char mbuf[48];
 static unsigned char mp_;
 static void mb_str(const char *s) { while (*s && mp_ < 47) mbuf[mp_++] = *s++; mbuf[mp_] = 0; }
-static void mb_num(unsigned int v)
+static void mb_num(unsigned short v)
 {
     char t[6];
     unsigned char n = 0;
@@ -34,10 +32,6 @@ static void mb_start(const char *s) { mp_ = 0; mbuf[0] = 0; mb_str(s); }
 
 static const char *menu[5];          /* menus built from the item tables         */
 
-static void sfx_kind(unsigned char k)
-{
-    if (k == 2) SFX_MAGIC(); else if (k == 1) SFX_DOOR(); else SFX_PICKUP();
-}
 
 /* drink / use consumable i; 0 if you have none */
 unsigned char use_item(unsigned char i)
@@ -50,7 +44,7 @@ unsigned char use_item(unsigned char i)
     items[i]--;
     hp = hp + cons_hp[i] > maxhp ? maxhp : hp + cons_hp[i];
     mp = mp + cons_mp[i] > maxmp ? maxmp : mp + cons_mp[i];
-    sfx_kind(cons_sfx[i]);
+    sfx_play(cons_sfx[i]);
     draw_status();
     draw_inventory();
     return 1;
@@ -79,7 +73,7 @@ unsigned char use_item_menu(void)
 static const char * const SHOP_MENU[4] = { "WEAPON", "ARMOR", "ITEMS", "INN" };
 static const char * const BUY_MENU[2] = { "BUY", "NO" };
 
-static unsigned char pay(unsigned int cost)
+static unsigned char pay(unsigned short cost)
 {
     if (gold < cost) { say("YOU CAN'T AFFORD THAT"); return 0; }
     gold -= cost;
@@ -93,7 +87,7 @@ static void offer(unsigned char is_armor)
 {
     unsigned char cur = is_armor ? armor : weapon, nxt = cur + 1;
     const char *name;
-    unsigned int cost;
+    unsigned short cost;
     if (nxt > (is_armor ? shop_amax[level] : shop_wmax[level])) {
         say(is_armor ? "YOU WEAR THE BEST ARMOR|I HAVE" : "YOU CARRY THE FINEST|BLADE I HAVE");
         return;
@@ -182,7 +176,7 @@ static void status_screen(void)
     if (fld(F_R)) print(fx, fy, weapon_name[weapon < NWEAPONS ? weapon : 0]);
     if (fld(F_O)) print(fx, fy, armor_name[armor < NARMORS ? armor : 0]);
     poll_presses();
-    while (!(poll_presses() & (PORT_A_KEY_1 | PORT_A_KEY_2))) { SMS_waitForVBlank(); sfx_update(); }
+    while (!(poll_presses() & (KEY_OK | PORT_A_KEY_2))) { wait_vblank(); sfx_update(); }
 }
 
 /* ---- pause menu (button 2) ------------------------------------------------------ */
@@ -212,42 +206,46 @@ void pause_menu(void)
 }
 
 /* ---- battery save --------------------------------------------------------------- */
-extern unsigned char state_begin, state_end;
+unsigned short state_len(void);
+unsigned char *state_byte(unsigned short i);
 #define MAPS       LVLSTATE                  /* visited + opened bitmaps       */
 #define MAPS_LEN   LVLSTATE_LEN
-#define SRAM       ((volatile unsigned char *)0x8000)
-/* sram_on tells the VBlank handler not to borrow slot 2 for the music */
-#define SRAM_ON()  (sram_on = 1, *(volatile unsigned char *)0xFFFC = 0x08)
-#define SRAM_OFF() (*(volatile unsigned char *)0xFFFC = 0x00, sram_on = 0)
-static const char MAGIC[4] = { 'S', 'D', 'G', 5 };   /* 5: data-driven engine + quest flags */
+#define SRAM_ON()  sram_on()
+#define SRAM_OFF() sram_off()
+static char MAGIC[4] = { 'E', 0, 0, 0 };   /* 'E' + the content's save id (SAVE_ID0..2) */
 
 /* the save = level state + the state block, treated as one byte stream */
-static unsigned int state_len(void) { return (unsigned int)(&state_end - &state_begin) + 1; }
-static unsigned int save_len(void) { return MAPS_LEN + state_len(); }
-static unsigned char *save_byte(unsigned int i)
+static unsigned short save_len(void) { return MAPS_LEN + state_len(); }
+static unsigned char *save_byte(unsigned short i)
 {
-    return i < MAPS_LEN ? MAPS + i : &state_begin + (i - MAPS_LEN);
+    return i < MAPS_LEN ? MAPS + i : state_byte(i - MAPS_LEN);
 }
 
-static unsigned int checksum(unsigned int n)
+static unsigned short checksum(unsigned short n)
 {
-    unsigned int s = 0x1234, i;
+    unsigned short s = 0x1234, i;
     for (i = 0; i < n; i++) s = (s << 1 | s >> 15) ^ *save_byte(i);
     return s;
 }
 
 /* header: magic[4], length[2], data, checksum[2] */
+static void set_magic(void)          /* saves belong to one game (content) */
+{
+    MAGIC[1] = SAVE_ID0; MAGIC[2] = SAVE_ID1; MAGIC[3] = SAVE_ID2;
+}
+
 unsigned char save_valid(void)
 {
-    unsigned int n, i, c, s = 0x1234;
+    unsigned short n, i, c, s = 0x1234;
     unsigned char ok = 1;
+    set_magic();
     SRAM_ON();
-    for (i = 0; i < 4; i++) if (SRAM[i] != (unsigned char)MAGIC[i]) ok = 0;
-    n = SRAM[4] | (SRAM[5] << 8);
+    for (i = 0; i < 4; i++) if (sram_rd(i) != (unsigned char)MAGIC[i]) ok = 0;
+    n = sram_rd(4) | (sram_rd(5) << 8);
     if (n != save_len()) ok = 0;
     if (ok) {
-        for (i = 0; i < n; i++) s = (s << 1 | s >> 15) ^ SRAM[6 + i];
-        c = SRAM[6 + n] | (SRAM[7 + n] << 8);
+        for (i = 0; i < n; i++) s = (s << 1 | s >> 15) ^ sram_rd(6 + i);
+        c = sram_rd(6 + n) | (sram_rd(7 + n) << 8);
         if (c != s) ok = 0;
     }
     SRAM_OFF();
@@ -256,15 +254,16 @@ unsigned char save_valid(void)
 
 unsigned char save_game(void)
 {
-    unsigned int n, i, c;
+    unsigned short n, i, c;
     unsigned char ok;
     n = save_len();
     c = checksum(n);
+    set_magic();
     SRAM_ON();
-    for (i = 0; i < 4; i++) SRAM[i] = MAGIC[i];
-    SRAM[4] = n & 255; SRAM[5] = n >> 8;
-    for (i = 0; i < n; i++) SRAM[6 + i] = *save_byte(i);
-    SRAM[6 + n] = c & 255; SRAM[7 + n] = c >> 8;
+    for (i = 0; i < 4; i++) sram_wr(i, MAGIC[i]);
+    sram_wr(4, n & 255); sram_wr(5, n >> 8);
+    for (i = 0; i < n; i++) sram_wr(6 + i, *save_byte(i));
+    sram_wr(6 + n, c & 255); sram_wr(7 + n, c >> 8);
     SRAM_OFF();
     ok = save_valid();                       /* read back and verify           */
     if (ok) { saves_made++; SFX_PICKUP(); }
@@ -273,10 +272,10 @@ unsigned char save_game(void)
 
 unsigned char load_game(void)
 {
-    unsigned int n = save_len(), i;
+    unsigned short n = save_len(), i;
     if (!save_valid()) return 0;
     SRAM_ON();
-    for (i = 0; i < n; i++) *save_byte(i) = SRAM[6 + i];
+    for (i = 0; i < n; i++) *save_byte(i) = sram_rd(6 + i);
     SRAM_OFF();
     loads_made++;
     after_load();

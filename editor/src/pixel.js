@@ -1,6 +1,7 @@
 /* Pixel editor for textures and sprites: palette-indexed rows ("0".."f",
    "." = transparent).  Tools: pencil, line, rectangle, fill, picker, wrap
-   scroll, mirror, rotate, PNG import (quantised to the SMS palette) / export. */
+   scroll, mirror, rotate, PNG import (matched to the palette) / export.
+   Colours are Genesis colours: 0-7 per channel. */
 (function (root) {
   "use strict";
   const HEX = "0123456789abcdef";
@@ -12,7 +13,8 @@
     curPal = colors; curShade = shade || null;
     curKey = (colors ? colors.map(c => c.join("")).join("") : "") + "|" + (shade ? shade.join(",") : "");
   }
-  function rgbOf(LAY, i) { const p = (curPal || LAY.pal)[i]; return [p[0] * 85, p[1] * 85, p[2] * 85]; }
+  const LV = [0, 52, 87, 116, 144, 172, 206, 255];   /* the Genesis DAC levels */
+  function rgbOf(LAY, i) { const p = (curPal || LAY.pal)[i] || [0, 0, 0]; return [LV[p[0]], LV[p[1]], LV[p[2]]]; }
   function css(LAY, i) { const [r, g, b] = rgbOf(LAY, i); return `rgb(${r},${g},${b})`; }
 
   /* draw rows onto a canvas context at scale s */
@@ -43,7 +45,7 @@
   function nearest(LAY, r, g, b) {
     let best = 0, bd = 1e9;
     (curPal || LAY.pal).forEach((p, i) => {
-      const d = (p[0] * 85 - r) ** 2 + (p[1] * 85 - g) ** 2 + (p[2] * 85 - b) ** 2;
+      const d = (LV[p[0]] - r) ** 2 + (LV[p[1]] - g) ** 2 + (LV[p[2]] - b) ** 2;
       if (d < bd) { bd = d; best = i; }
     });
     return best;
@@ -125,7 +127,7 @@
       mutate(() => rows.map(r => Array.from(r)));
       e.target.value = "";
     } });
-    act("⤒", `Import PNG (scaled to ${W}×${H}, matched to the SMS palette${o.transparent ? "; magenta/alpha = transparent" : ""})`, () => file.click());
+    act("⤒", `Import PNG (scaled to ${W}×${H}, matched to the palette${o.transparent ? "; magenta/alpha = transparent" : ""})`, () => file.click());
     act("⤓", "Export PNG", () => exportPNG(LAY, grid.map(r => r.join("")), o.name || "image"));
     tools.append(file);
 
@@ -160,7 +162,7 @@
         for (let x = 1; x < W; x++) { ctx.moveTo(x * S + 0.5, 0); ctx.lineTo(x * S + 0.5, H * S); }
         for (let y = 1; y < H; y++) { ctx.moveTo(0, y * S + 0.5); ctx.lineTo(W * S, y * S + 0.5); }
         ctx.stroke();
-        if (W === 32 && H === 32 || W === 16 && H === 16) {
+        if (W === H) {
           ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.beginPath();
           ctx.moveTo(W * S / 2 + 0.5, 0); ctx.lineTo(W * S / 2 + 0.5, H * S); ctx.moveTo(0, H * S / 2 + 0.5); ctx.lineTo(W * S, H * S / 2 + 0.5); ctx.stroke();
         }
@@ -179,11 +181,10 @@
         prev.width = W * 2 * 3; prev.height = H * 2;
         for (let t = 0; t < 3; t++) paint(px, LAY, rows, 2, t * W * 2, 0);
       } else if (o.preview === "sprite") {
-        prev.width = 32 * 2 + 32 * 3 + 32 + 24; prev.height = 32 * 3;
+        prev.width = W + W * 2 + 24; prev.height = H * 2;
         px.fillStyle = "#4a5466"; px.fillRect(0, 0, prev.width, prev.height);
-        paint(px, LAY, rows, 1, 4, 64 - 36);
-        paint(px, LAY, rows, 2, 44, 32);
-        paint(px, LAY, rows, 3, 116 - 24 + 4, 0);
+        paint(px, LAY, rows, 1, 4, H);
+        paint(px, LAY, rows, 2, W + 16, 0);
       }
     }
     let down = false, start = null, btn = 0, last = null;
@@ -264,6 +265,6 @@
     t.textContent = msg; t.className = "show " + (kind || "");
     clearTimeout(toast.tm); toast.tm = setTimeout(() => { t.className = ""; }, 2600);
   }
-  root.Pix = { editor, thumb, paint, css, rgbOf, importPNG, exportPNG, setPal, nearest, palKey: () => curKey, pal: () => curPal };
+  root.Pix = { LV, editor, thumb, paint, css, rgbOf, importPNG, exportPNG, setPal, nearest, palKey: () => curKey, pal: () => curPal };
   root.h = h; root.toast = toast;
 })(typeof globalThis !== "undefined" ? globalThis : this);

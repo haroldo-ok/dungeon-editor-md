@@ -1,73 +1,61 @@
-import asyncio, json, base64
-from playwright.async_api import async_playwright
-URL = "file:///home/claude/editor/out/index.html"
-async def main():
-    async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--autoplay-policy=no-user-gesture-required"])
-        ctx = await b.new_context(viewport={"width": 1500, "height": 1000}, accept_downloads=True)
-        pg = await ctx.new_page()
-        errs = []
-        pg.on("pageerror", lambda e: errs.append("PAGEERROR " + str(e)))
-        pg.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}") if m.type in ("error",) else None)
-        await pg.goto(URL)
-        await pg.wait_for_function("window.App && App.good", timeout=20000)
-        # --- paint a wall stroke on THE KEEP map
-        cv = pg.locator("canvas.map")
-        box = await cv.bounding_box()
-        cell = box["width"] / 16
-        await pg.click("button[title='Paint cells']")
-        before = await pg.evaluate("App.P.levels[0].map[11]")
-        await pg.mouse.move(box["x"] + cell * 3.5, box["y"] + cell * 11.5)
-        await pg.mouse.down(); await pg.mouse.move(box["x"] + cell * 8.5, box["y"] + cell * 11.5, steps=6); await pg.mouse.up()
-        after = await pg.evaluate("App.P.levels[0].map[11]")
-        print("row 11 before", before, "after", after)
-        await pg.wait_for_timeout(400)
-        print("status after paint:", (await pg.inner_text("#status"))[:80].replace("\n", " | "))
-        await pg.screenshot(path="/tmp/it_paint.png")
-        await pg.keyboard.press("Control+z")
-        print("undo restores:", await pg.evaluate("App.P.levels[0].map[11]") == before)
-        # --- select a cell, set floor/ceiling via inspector
-        await pg.click("button[title^='Select']")
-        await cv.click(position={"x": cell * 9.5, "y": cell * 13.5})
-        sel = await pg.evaluate("App.sel.cell")
-        print("selected", sel)
-        ceil = pg.locator("label:text('Ceiling') + select")
-        await ceil.select_option("")  # open sky
-        await pg.wait_for_timeout(300)
-        print("cell now", await pg.evaluate("App.P.levels[0].map[13][9]"), "opens:", await pg.evaluate("JSON.stringify(App.P.themes[0].opens)"))
-        # add an event via quick template
-        await pg.click("button:text('Healing spring')")
-        print("event:", await pg.evaluate("JSON.stringify(App.P.levels[0].events.find(e=>e.at[0]==9&&e.at[1]==13))"))
-        await pg.wait_for_timeout(400)
-        print("status:", (await pg.inner_text("#status"))[:60].replace("\n", " | "))
-        await pg.screenshot(path="/tmp/it_event.png")
-        # --- play from here
-        await pg.click("button:text('Play from here')")
-        await pg.wait_for_timeout(3500)
-        await pg.screenshot(path="/tmp/it_play_here.png")
-        await pg.keyboard.down("ArrowUp"); await pg.wait_for_timeout(1500); await pg.keyboard.up("ArrowUp")
-        await pg.wait_for_timeout(1500)
-        await pg.screenshot(path="/tmp/it_play_walk.png")
-        ram = await pg.evaluate("(()=>{const E=App.LAY.syms; return 'ok'})()")
-        await pg.keyboard.press("Escape")
-        # --- play from title
-        await pg.click("button:text('▶ Play')")
-        await pg.wait_for_timeout(2500)
-        await pg.screenshot(path="/tmp/it_play_title.png")
-        await pg.keyboard.press("Escape")
-        # --- export ROM
-        async with pg.expect_download() as dl:
-            await pg.click("button:text('Export ROM (.sms)')")
-        d = await dl.value
-        path = "/tmp/editor_export.sms"
-        await d.save_as(path)
-        data = open(path, "rb").read()
-        print("export:", d.suggested_filename, len(data), data[0x7FF0:0x7FF8])
-        # project save
-        async with pg.expect_download() as dl:
-            await pg.click("button:text('Save project')")
-        d = await dl.value; await d.save_as("/tmp/editor_project.json")
-        print("project saved", len(open("/tmp/editor_project.json").read()))
-        print("\n".join(errs) or "no page errors")
-        await b.close()
-asyncio.run(main())
+"""Editor interactions: the browser compile matches the node build byte for
+byte; edits reach the ROM; an empty game, a new texture set, a synthesised
+sound and a new song all compile."""
+import sys, os, hashlib, base64
+from playwright.sync_api import sync_playwright
+HTML = os.path.abspath(sys.argv[1]); REF = sys.argv[2]
+errs = []
+def ok(c, what):
+    print(("PASS " if c else "FAIL ") + what)
+    if not c: errs.append(what)
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    pg = b.new_page(viewport={"width": 1400, "height": 900})
+    pg.on("pageerror", lambda e: errs.append("PAGEERROR " + str(e)))
+    pg.goto("file://" + HTML)
+    pg.wait_for_function("window.App && App.good", timeout=60000)
+    rom = base64.b64decode(pg.evaluate("(() => { const r = App.compileNow(); let s=''; for (let i=0;i<r.rom.length;i+=8192) s+=String.fromCharCode.apply(null, r.rom.subarray(i,i+8192)); return btoa(s); })()"))
+    ok(rom == open(REF, "rb").read(), f"browser ROM == node ROM ({len(rom)} bytes)")
+    # an edit: the intro text
+    pg.evaluate("App.commit(P => { P.text.intro = 'HELLO FROM THE EDITOR' }); App.compileNow()")
+    ok(pg.evaluate("App.result.errors.length") == 0, "edited intro compiles")
+    has = pg.evaluate("(() => { const r = App.result.rom; const t = 'HELLO FROM THE EDITOR'; outer: for (let i = 0; i < r.length - t.length; i++) { for (let k = 0; k < t.length; k++) if (r[i+k] !== t.charCodeAt(k)) continue outer; return true; } return false; })()")
+    ok(has, "the new intro text is in the ROM")
+    # an error is reported and points somewhere
+    pg.evaluate("App.commit(P => { P.levels[0].map[5] = 'Q' + P.levels[0].map[5].slice(1) }); App.compileNow()")
+    e = pg.evaluate("App.result.errors.map(e => e.message)")
+    ok(any("map char" in m or "border" in m for m in e), "a bad map character is reported: " + (e[0] if e else "none"))
+    pg.evaluate("App.doUndo(); App.compileNow()")
+    ok(pg.evaluate("App.result.errors.length") == 0, "undo fixes it")
+    # empty game
+    pg.evaluate("App.load(App.blankProject()); App.compileNow()")
+    e = pg.evaluate("App.result.errors.map(e => e.message)")
+    ok(not e, "empty game compiles " + str(e[:3]))
+    # new texture set (+ Blank), a level using it
+    pg.evaluate("App.tab = 'themes'; App.render()")
+    pg.click("text=+ Blank")
+    pg.evaluate("App.commit(P => { P.levels[0].theme = P.themes[P.themes.length-1].id; P.levels[0].map = P.levels[0].map.map(r => r.replace(/[^#]/g, '.')) }); App.compileNow()")
+    e = pg.evaluate("App.result.errors.map(e => e.message)")
+    ok(not e, "blank texture set compiles " + str(e[:3]))
+    # a synthesised sound + a new song
+    pg.evaluate("App.tab = 'sounds'; App.render()")
+    pg.click("text=+ New")
+    pg.evaluate("App.compileNow()")
+    ok(pg.evaluate("App.result.errors.length") == 0 and pg.evaluate("App.P.sounds.length") == 10, "a synthesised sound compiles")
+    pg.evaluate("App.tab = 'music'; App.render()")
+    pg.click("main >> text=+ New")
+    pg.evaluate("App.compileNow()")
+    ok(pg.evaluate("App.result.errors.length") == 0 and pg.evaluate("App.P.songs.length") == 11, "a new song compiles")
+    # walk the level preview with the keyboard
+    pg.evaluate("App.load(JSON.parse(JSON.stringify(ENGINE.project))); App.tab = 'levels'; App.sel.level = 0; App.sel.cell = [1, 1]; App.sel.facing = 2; App.render()")
+    pg.wait_for_timeout(500)
+    pg.click("canvas.view3d")
+    pg.keyboard.press("ArrowDown" if False else "ArrowUp")
+    pg.wait_for_timeout(800)
+    ok(pg.evaluate("App.sel.cell.join()") == "1,2", "walked forward in the preview: " + pg.evaluate("App.sel.cell.join()"))
+    pg.keyboard.press("ArrowLeft")
+    pg.wait_for_timeout(800)
+    ok(pg.evaluate("App.sel.facing") == 1, "turned left in the preview")
+    print("errors:", [x for x in errs if x.startswith("PAGE")])
+    b.close()
+sys.exit(1 if errs else 0)
