@@ -281,8 +281,18 @@
     let r;
     try { r = DCC.compile(P, LAY, App.engine); } catch (e) { r = { errors: [{ message: e.message }] }; }
     if (r.errors.length) { toast(r.errors[0].message, "bad"); return; }
-    download(r.rom, App.fileName() + (at ? `_test_${at.level.toLowerCase()}_${at.x}_${at.y}` : "") + ".bin", "application/octet-stream");
-    App.romHelp();
+    const name = App.fileName() + (at ? `_test_${at.level.toLowerCase()}_${at.x}_${at.y}` : "");
+    if (App.emulate) App.emulate(r.rom, name, () => App.buildFor(at));
+    else { download(r.rom, name + ".bin", "application/octet-stream"); App.romHelp(); }
+  };
+  /* a fresh ROM from the project (the player's Restart with my edits) */
+  App.buildFor = at => {
+    const P = deep(App.P);
+    if (at) P.start = [at.level, at.x, at.y, at.f];
+    let r;
+    try { r = DCC.compile(P, LAY, App.engine); } catch (e) { r = { errors: [{ message: e.message }] }; }
+    if (r.errors.length) { toast(r.errors[0].message, "bad"); return null; }
+    return r.rom;
   };
   App.romHelp = () => {
     if (App.romHelpShown) return;
@@ -359,6 +369,7 @@
             else if (App.tab === "game") App.commit(P => { P.title.palette = e.target.value; });
             else if (App.tab === "palettes") { App.sel.palette = App.pals().findIndex(p => p.id === e.target.value); App.render(); }
             else App.render(); } })),
+        h("button", { id: "playbtn", onclick: () => App.play(), title: "Build the ROM and play it here, in the built-in emulator" }, "▶ Play"),
         h("button", { class: "primary", onclick: () => { App.exportRom(); App.romHelp(); }, title: "Build and download the Genesis ROM (.bin)" }, "Export ROM (.bin)")),
       h("div", { id: "body" }, h("nav"), h("main")),
       h("footer", { id: "status" }));

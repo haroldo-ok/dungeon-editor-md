@@ -193,3 +193,38 @@ table.grid input[type=text] { width: 100%; }
   footer { flex-wrap: wrap; gap: 6px 10px; }
   footer .meter, footer .long { display: none; }
 }
+
+/* the built-in emulator */
+#emu { position: fixed; inset: 0; z-index: 60; background: #05070acc; backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 10px; }
+#emu .emu-box { background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 12px; width: min(820px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+#emu .emu-title { color: var(--dim); }
+#emu .emu-title b { color: var(--text); }
+#emu .emu-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#emu .emu-bar .sep { width: 1px; height: 20px; background: var(--line2); }
+#emu .emu-bar .grow { flex: 1; }
+#emu .emu-screen { position: relative; background: #000; border-radius: 6px; overflow: hidden; }
+#emu canvas.screen { display: block; width: 100%; aspect-ratio: 4 / 3; image-rendering: pixelated; outline: none; max-height: calc(100vh - 170px); object-fit: contain; }
+#emu .emu-screen:fullscreen canvas.screen { max-height: 100vh; height: 100vh; }
+#emu .emu-msg { position: absolute; inset: auto 0 0 0; padding: 8px 12px; color: var(--text); background: #000a; font-size: 13px; }
+#emu .emu-msg:empty { display: none; }
+#emu.paused .emu-screen::after { content: "Paused"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; font-weight: 700; color: #fff; background: #0006; }
+#emu .emu-keys { line-height: 1.5; }
+#emu .emu-pad { display: none; justify-content: space-between; align-items: center; gap: 10px; user-select: none; -webkit-user-select: none; touch-action: none; padding: 4px 2px; }
+#emu .emu-dpad { flex: none; position: relative; width: 132px; height: 132px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line2); touch-action: none; }
+#emu .emu-dpad .d { position: absolute; width: 40px; height: 40px; background: #0f1218; border: 1px solid var(--line2); border-radius: 6px; }
+#emu .emu-dpad .up { left: 45px; top: 6px; } #emu .emu-dpad .down { left: 45px; bottom: 6px; }
+#emu .emu-dpad .left { left: 6px; top: 45px; } #emu .emu-dpad .right { right: 6px; top: 45px; }
+#emu .emu-dpad .d.on, #emu .emu-pad button.on { background: var(--accent); border-color: var(--accent); color: #1a1207; }
+#emu .emu-abc { flex: none; display: flex; gap: 8px; align-items: center; }
+#emu .emu-abc button { width: 58px; height: 58px; border-radius: 50%; font-weight: 700; font-size: 17px; touch-action: none; }
+#emu .emu-abc .b { margin-top: -22px; } 
+#emu .emu-mid button { height: 34px; padding: 0 14px; border-radius: 17px; font-size: 12px; font-weight: 700; touch-action: none; }
+@media (pointer: coarse) { #emu .emu-pad { display: flex; } #emu .emu-keys { display: none; } #emu .emu-box { padding: 8px; } }
+@media (max-width: 600px) {
+  #emu { padding: 4px; } #emu .emu-title { display: none; }
+  #emu .emu-bar { gap: 4px; } #emu .emu-bar button { padding: 4px 8px; font-size: 12px; } #emu .emu-bar .sep, #emu .emu-bar .grow { display: none; }
+  #emu .emu-dpad { width: 120px; height: 120px; } #emu .emu-dpad .d { width: 36px; height: 36px; }
+  #emu .emu-dpad .up, #emu .emu-dpad .down { left: 41px; } #emu .emu-dpad .left, #emu .emu-dpad .right { top: 41px; }
+  #emu .emu-abc { gap: 5px; } #emu .emu-abc button { width: 50px; height: 50px; }
+  #emu .emu-mid button { padding: 0 10px; }
+}

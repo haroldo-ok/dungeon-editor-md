@@ -451,7 +451,7 @@
         h("button", { onclick: () => move(-1), title: "Step back (↓)" }, "▼"), h("button", { onclick: () => turn(1), title: "Turn right (→)" }, "⟳"),
         h("span", { class: "hint" }, "facing " + ["north", "east", "south", "west"][App.sel.facing]), h("span", { style: { flex: 1 } }),
         h("button", { onclick: () => App.commit(P => { P.start = [L.id, App.sel.cell[0], App.sel.cell[1], App.sel.facing]; }), title: "Begin the game here" }, "Start here"),
-        h("button", { class: "primary", onclick: () => App.play({ level: L.id, x: App.sel.cell[0], y: App.sel.cell[1], f: App.sel.facing }), title: "Download a test ROM that starts here" }, "▶ Test ROM from here")));
+        h("button", { class: "primary", onclick: () => App.play({ level: L.id, x: App.sel.cell[0], y: App.sel.cell[1], f: App.sel.facing }), title: "Play it in the built-in emulator, starting on this cell" }, "▶ Play from here")));
   }
 
   // ------------------------------------------------------------------ level list + properties

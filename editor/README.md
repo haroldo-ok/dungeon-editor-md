@@ -71,3 +71,23 @@ Tests: `test/ui.py` (every tab renders without errors), `test/interact.py`
 game, a new texture set, a synthesised sound and a new song compile, walking in
 the preview), `test/scenario.js` (a modified project for the emulator), and
 `../engine/tests/run_tests.sh`.
+
+## Built-in emulator
+
+**▶ Play** (top bar) and **▶ Play from here** (Levels) build the ROM and run it in
+the page, in [Genesis Plus GX](https://github.com/libretro/Genesis-Plus-GX)
+compiled to WebAssembly (`vendor/gpgx.wasm`, embedded gzipped in the page and
+unpacked on first use). Keyboard (arrows/WASD, Z X C or J K L = A B C, Enter =
+Start, P pause, F2/F4 save/load state, Esc close), gamepads, and on-screen
+buttons on touch screens. Sound through Web Audio; battery saves are kept in
+the browser (localStorage, per ROM name); one quick save-state slot;
+**Restart with my edits** rebuilds the ROM and restarts.
+
+- `src/gpgx.js`: loads the core (no files: the WASI imports are stubs) and
+  runs it a frame at a time. `src/emulator.js`: the player.
+- `emu/`: the glue (`front.c`, a tiny libretro frontend) and `build.sh`, which
+  builds the core with plain clang + wasm-ld + the WASI sysroot (no Emscripten)
+  from unmodified Genesis Plus GX sources (commit 51348f6). setjmp is only used
+  to raise a 68000 address error; `emu/fake/setjmp.h` turns that into a stop.
+- Genesis Plus GX is free for non-commercial use only: see
+  `vendor/GPGX-LICENSE.txt`.
